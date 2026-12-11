@@ -1,0 +1,8 @@
+{
+  "policies": {
+    "Preferences": {
+      "media.ffmpeg.vaapi.enabled": { "Value": true, "Status": "default" },
+      "media.rdd-ffmpeg.enabled": { "Value": true, "Status": "default" }
+    }
+  }
+}

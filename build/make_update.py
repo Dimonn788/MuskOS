@@ -32,6 +32,26 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WORK = os.path.dirname(HERE)
 VERSION = open(os.path.join(HERE, 'VERSION'), encoding='utf-8').read().strip()
 
+POST_INSTALL = r'''#!/bin/sh
+# One-time desktop runtime setup for 0.5.5: PipeWire (browser sound) and Mesa
+# (3D / WebGL / VA-API).  Runs in the background after the files are installed,
+# so a slow download never blocks the updater.  Safe to run on every update.
+if [ -e /usr/bin/pipewire ] && [ -e /usr/lib/dri/radeonsi_dri.so ]; then
+    exit 0
+fi
+command -v apk >/dev/null 2>&1 || exit 0
+(
+    sleep 5
+    apk update
+    for p in pipewire pipewire-pulse wireplumber dbus \
+             mesa mesa-dri-gallium mesa-egl mesa-gbm mesa-gl mesa-gles \
+             mesa-va-gallium libva libva-utils mesa-utils chromium; do
+        apk add --no-progress "$p"
+    done
+) >>/var/log/musk-media-setup.log 2>&1 &
+exit 0
+'''
+
 DEFAULT_NOTES = [
     'Новый клиент VPN: подписки, серверы VLESS/Reality и Trojan, тест пинга, режим TUN.',
     'Ещё 5 обоев: Midnight, Sand, Forest, Violet, Ice.',
@@ -196,6 +216,7 @@ def build_payload(new_base, new_delta, old_meta, new_meta, new_src,
             tf.addfile(ti, __import__('io').BytesIO(data))
 
         text('update.version', VERSION + '\n')
+        text('post-install.sh', POST_INSTALL)
         text('update.files', ''.join('files/%s\n' % n for n in backup_paths))
         text('remove.txt', ''.join('%s\n' % n for n in removed))
         missing = wanted - written

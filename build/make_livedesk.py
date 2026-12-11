@@ -199,6 +199,11 @@ def main():
     tmp_path = out_path + '.tmp'
     full_names = set()
     full_names.update(n for n in BASE_ONLY if n in base)
+    # The live image must keep the firmware shipped in the base rootfs (AMD
+    # GPUs, added in 0.5.5); the old live snapshot simply does not have it.
+    for n in base:
+        if n == 'lib/firmware/amdgpu' or n.startswith('lib/firmware/amdgpu/'):
+            full_names.add(n)
     actual_names = set()
     overrides = load_overrides()
     conflicts = []

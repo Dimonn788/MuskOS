@@ -1,0 +1,33 @@
+#!/bin/sh
+# MuskOS browser launcher.
+#
+# Chromium is preferred: Alpine builds it with proprietary codecs (H.264/AAC),
+# which the in-page players of VK Video, OK.ru and Dzen need.  Firefox stays a
+# supported fallback for systems that only have it.
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/0}
+export PULSE_SERVER=${PULSE_SERVER:-unix:$XDG_RUNTIME_DIR/pulse/native}
+
+if [ -x /usr/bin/chromium ]; then
+  # MuskOS runs the desktop session as root; Chromium refuses its sandbox in
+  # that case.  There is one user on the machine, so --no-sandbox is the
+  # practical choice (same as other kiosk-style Linux images).
+  exec /usr/bin/chromium \
+      --no-sandbox \
+      --disable-dev-shm-usage \
+      --password-store=basic \
+      --enable-features=VaapiVideoDecoder \
+      "$@"
+fi
+
+if [ -x /usr/bin/firefox ]; then
+  exec /usr/bin/firefox "$@"
+fi
+if [ -x /usr/lib/firefox/firefox ]; then
+  exec /usr/lib/firefox/firefox "$@"
+fi
+
+if command -v xterm >/dev/null 2>&1; then
+  exec xterm -e "echo 'Браузер не установлен. Установите: apk add chromium'; sleep 4"
+fi
+exit 1

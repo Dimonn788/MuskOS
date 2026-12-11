@@ -19,6 +19,10 @@ gtk+3.0
 adwaita-icon-theme
 alsa-utils
 ?alsa-ucm-conf
+pipewire
+pipewire-pulse
+wireplumber
+dbus
 ?xf86-video-fbdev
 ?xf86-video-vesa
 ?gtk+3.0-lang

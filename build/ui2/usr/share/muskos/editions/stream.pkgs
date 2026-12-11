@@ -1,0 +1,8 @@
+# Stream edition: standard + creator tools (Discord and Twitch CLI are not in the Alpine repositories)
+obs-studio
+ffmpeg
+audacity
+kdenlive
+pipewire
+pipewire-pulse
+wireplumber

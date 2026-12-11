@@ -12,13 +12,53 @@ fi
 mkdir -p /run/muskos /var/log /tmp/.X11-unix /etc/X11/xorg.conf.d; chmod 1777 /tmp/.X11-unix
 for i in $(seq 1 50); do [ -e /dev/fb0 ] || [ -e /dev/dri/card0 ] && break; sleep 0.2; done
 
+# --- sound server -----------------------------------------------------------
+# The desktop mixer talks to ALSA directly, but browsers (Firefox/Chromium)
+# only use PulseAudio.  PipeWire provides a Pulse-compatible socket, so YouTube
+# and the in-page players get sound instead of a silent media element.
+export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/0}
+mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR" 2>/dev/null
+if command -v dbus-daemon >/dev/null 2>&1; then
+  command -v dbus-uuidgen >/dev/null 2>&1 && dbus-uuidgen --ensure=/etc/machine-id 2>/dev/null
+  export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+  dbus-daemon --session --address="$DBUS_SESSION_BUS_ADDRESS" --fork --nopidfile 2>/dev/null
+fi
+PW_PID=""; PWP_PID=""; WP_PID=""
+if command -v pipewire >/dev/null 2>&1; then
+  pipewire > /var/log/pipewire.log 2>&1 &
+  PW_PID=$!
+  pipewire-pulse > /var/log/pipewire-pulse.log 2>&1 &
+  PWP_PID=$!
+  command -v wireplumber >/dev/null 2>&1 && {
+    wireplumber > /var/log/wireplumber.log 2>&1 &
+    WP_PID=$!
+  }
+  export PULSE_SERVER="unix:$XDG_RUNTIME_DIR/pulse/native"
+  for i in $(seq 1 30); do
+    [ -S "$XDG_RUNTIME_DIR/pulse/native" ] && break
+    sleep 0.1
+  done
+fi
+
+stop_audio() {
+  [ -n "$WP_PID" ] && kill "$WP_PID" 2>/dev/null
+  [ -n "$PWP_PID" ] && kill "$PWP_PID" 2>/dev/null
+  [ -n "$PW_PID" ] && kill "$PW_PID" 2>/dev/null
+}
+
 # --- write a minimal Xorg config that matches the device we actually have
 if [ -e /dev/dri/card0 ]; then
   # KMS driver (vboxvideo, simpledrm, virtio-gpu, i915, amdgpu, ...) -> generic modesetting
-  cat > /etc/X11/xorg.conf.d/99-musk-auto.conf <<'XCONF'
+  # glamor (OpenGL) is used only when Mesa is present; otherwise Xorg falls back
+  # to its software path and still starts on a machine without 3D drivers.
+  GLAMOR=""
+  [ -e /usr/lib/libEGL.so.1 ] && GLAMOR='    Option "AccelMethod" "glamor"
+    Option "DRI" "3"'
+  cat > /etc/X11/xorg.conf.d/99-musk-auto.conf <<XCONF
 Section "Device"
     Identifier "musk-auto"
     Driver "modesetting"
+$GLAMOR
 EndSection
 Section "Screen"
     Identifier "musk-screen"
@@ -74,6 +114,8 @@ if [ -n "$XORG" ] && { [ -e /dev/dri/card0 ] || [ -e /dev/fb0 ]; }; then
   if [ $ok = 1 ]; then
     [ -r /etc/muskos/keyboard.conf ] && . /etc/muskos/keyboard.conf
     export XCURSOR_THEME=Adwaita XCURSOR_SIZE=24
+    # Firefox: hardware WebRender / VA-API when Mesa is installed.
+    [ -e /usr/lib/libEGL.so.1 ] && export MOZ_X11_EGL=1
     command -v setxkbmap >/dev/null 2>&1 && setxkbmap -layout "${KB_LAYOUT:-us,ru}" -option "${KB_OPTIONS:-grp:alt_shift_toggle}"
     command -v xset >/dev/null 2>&1 && xset s off -dpms s noblank
     if [ -x /usr/bin/musk-apply-theme ]; then
@@ -122,6 +164,7 @@ if [ -n "$XORG" ] && { [ -e /dev/dri/card0 ] || [ -e /dev/fb0 ]; }; then
 
     kill $XPID 2>/dev/null; wait $XPID 2>/dev/null
     echo "[session] desktop session ended"
+    stop_audio
     exit 0
   fi
   echo "[session] Xorg did not start (see /var/log/xorg-start.log and /var/log/Xorg.0.log) - using the legacy desktop"
@@ -141,4 +184,5 @@ if [ -e /dev/fb0 ] && [ -x /usr/bin/muskdesk-legacy ]; then
   /usr/bin/muskdesk-legacy --text
   echo "legacy desktop exited - falling back to the text console"
 fi
+stop_audio
 exit 0

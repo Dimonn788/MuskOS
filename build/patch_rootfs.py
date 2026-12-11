@@ -34,6 +34,8 @@ REPLACE = {
     './usr/bin/musk-net': u2('usr/bin/musk-net'),
     './usr/bin/musk-open': os.path.join(HERE, 'ui', 'musk-open'),
     './usr/share/muskos/editions/base-x.pkgs': u2('usr/share/muskos/editions/base-x.pkgs'),
+    './usr/share/muskos/editions/standard.pkgs': u2('usr/share/muskos/editions/standard.pkgs'),
+    './usr/share/muskos/editions/stream.pkgs': u2('usr/share/muskos/editions/stream.pkgs'),
 }
 
 # new files (path -> mode)
@@ -53,6 +55,7 @@ ADD = {
     './usr/bin/musk-files': 0o755,
     './usr/bin/musk-installer': 0o755,
     './usr/bin/musk-vpn': 0o755,
+    './usr/bin/musk-browser': 0o755,
     './usr/libexec/muskos/xray': 0o755,
     './usr/libexec/muskos/geosite.dat': 0o644,
     './usr/libexec/muskos/geoip.dat': 0o644,
@@ -70,6 +73,7 @@ ADD = {
     './usr/share/applications/musk-update.desktop': 0o644,
     './usr/share/applications/musk-vpn.desktop': 0o644,
     './usr/share/muskos/sounds/test.wav': 0o644,
+    './usr/lib/firefox/distribution/policies.json': 0o644,
 }
 for _name in ('aurora', 'ember', 'graphite', 'ocean', 'musk',
               'midnight', 'sand', 'forest', 'violet', 'ice'):
@@ -95,6 +99,8 @@ NEW_DIRS = (
     './usr/share/muskos/sounds',
     './usr/libexec',
     './usr/libexec/muskos',
+    './usr/lib/firefox',
+    './usr/lib/firefox/distribution',
 )
 
 # whole trees copied from build/ into the rootfs (kernel modules since 0.4.4)

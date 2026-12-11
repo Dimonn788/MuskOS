@@ -67,18 +67,26 @@ show()
 install_pkgs()
 {
   detect
-  PKGS="mesa mesa-dri-gallium mesa-utils"
+  PKGS="mesa mesa-dri-gallium mesa-egl mesa-gbm mesa-gl mesa-gles mesa-utils libva libva-utils"
   case "$VENDOR" in
     intel) PKGS="$PKGS mesa-vulkan-intel linux-firmware-i915" ;;
-    amd)   PKGS="$PKGS mesa-vulkan-radeon linux-firmware-amdgpu" ;;
+    amd)   PKGS="$PKGS mesa-va-gallium xf86-video-amdgpu linux-firmware-amdgpu" ;;
     nvidia) PKGS="$PKGS linux-firmware-nvidia" ;;
     vmware|vbox|virtio) PKGS="$PKGS mesa-dri-gallium" ;;
   esac
   echo "Будут установлены: $PKGS"
   echo "(нужен интернет; пакеты берутся из репозиториев Alpine)"
-  # shellcheck disable=SC2086
-  apk add --no-progress $PKGS || {
-    echo "Не удалось установить пакеты. Проверьте сеть: musk-net status"; exit 1; }
+  installed=0
+  for p in $PKGS; do
+    if apk add --no-progress "$p"; then
+      installed=$((installed + 1))
+    else
+      echo "  - $p (не установлен, пропускаю)"
+    fi
+  done
+  if [ "$installed" = 0 ]; then
+    echo "Не удалось установить пакеты. Проверьте сеть: musk-net status"; exit 1
+  fi
   echo
   echo "Готово. Перезапустите графическую сессию (или перезагрузитесь)."
 }
