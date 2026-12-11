@@ -4,7 +4,14 @@
 [ -r /etc/muskos/theme.conf ] && . /etc/muskos/theme.conf
 FS=${FONT_SIZE:-10}
 if command -v xterm >/dev/null 2>&1; then
-  exec xterm -u8 -fa 'DejaVu Sans Mono' -fs "$FS" -sl 5000 -geometry 100x30 -title "Терминал" "$@"
+  exec xterm -u8 -fa 'DejaVu Sans Mono' -fs "$FS" -sl 5000 -geometry 100x30 \
+    -title "Терминал" \
+    -xrm 'XTerm*selectToClipboard: true' \
+    -xrm 'XTerm*VT100.Translations: #override \
+      Ctrl Shift <Key>C: copy-selection(CLIPBOARD) \n\
+      Ctrl Shift <Key>V: insert-selection(CLIPBOARD) \n\
+      Shift <Key>Insert: insert-selection(CLIPBOARD)' \
+    "$@"
 elif command -v st >/dev/null 2>&1; then exec st "$@"
 elif command -v urxvt >/dev/null 2>&1; then exec urxvt "$@"
 fi

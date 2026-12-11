@@ -55,5 +55,9 @@ if [ -n "$PK" ]; then
     fi
   done
 fi
+# Chromium runs as root, so it must go through musk-browser (--no-sandbox).
+[ -f "${ROOT}/usr/share/applications/chromium.desktop" ] && \
+  sed -i 's|^Exec=.*|Exec=musk-browser %U|' \
+      "${ROOT}/usr/share/applications/chromium.desktop" 2>/dev/null
 mkdir -p ${ROOT}/etc/muskos; echo "$ED" > ${ROOT}/etc/muskos/edition
 echo "==> done. Reboot, or run: musk-session"

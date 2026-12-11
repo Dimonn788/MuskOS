@@ -66,6 +66,7 @@ for m in amdgpu radeon i915 nouveau; do
 done
 if grep -q '^amdgpu ' /proc/modules; then
   echo "[session] amdgpu loaded" >> "$GPU_LOG"
+  export LIBVA_DRIVER_NAME=radeonsi
 else
   echo "[session] amdgpu not loaded" >> "$GPU_LOG"
   modprobe -v amdgpu >> "$GPU_LOG" 2>&1

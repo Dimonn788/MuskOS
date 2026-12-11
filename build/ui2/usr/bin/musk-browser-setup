@@ -1,0 +1,21 @@
+#!/bin/sh
+# Installs Chromium visibly (used by musk-browser when the package is missing).
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+echo "Chromium не установлен."
+echo "Устанавливаю браузер и кодеки (нужен интернет, это может занять несколько минут)…"
+echo
+apk update || true
+if apk add --no-progress chromium; then
+  [ -f /usr/share/applications/chromium.desktop ] && \
+    sed -i 's|^Exec=.*|Exec=musk-browser %U|' \
+        /usr/share/applications/chromium.desktop 2>/dev/null
+  echo
+  echo "Готово. Запускаю Chromium…"
+  sleep 2
+  exec musk-browser "$@"
+fi
+echo
+echo "Не удалось установить Chromium. Проверьте интернет: musk-net status"
+echo "Нажмите Enter, чтобы закрыть окно."
+read x
+exit 1

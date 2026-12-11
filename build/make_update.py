@@ -50,6 +50,9 @@ mkdir -p /var/log /var/lib/muskos 2>/dev/null
              xf86-video-amdgpu linux-firmware-amdgpu; do
         apk add --no-progress "$p"
     done
+    [ -f /usr/share/applications/chromium.desktop ] && \
+        sed -i 's|^Exec=.*|Exec=musk-browser %U|' \
+            /usr/share/applications/chromium.desktop 2>/dev/null
 ) >>/var/log/musk-media-setup.log 2>&1 &
 exit 0
 '''

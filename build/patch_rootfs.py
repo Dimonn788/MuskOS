@@ -56,6 +56,8 @@ ADD = {
     './usr/bin/musk-installer': 0o755,
     './usr/bin/musk-vpn': 0o755,
     './usr/bin/musk-browser': 0o755,
+    './usr/bin/musk-shutdown': 0o755,
+    './usr/bin/musk-browser-setup': 0o755,
     './usr/libexec/muskos/xray': 0o755,
     './usr/libexec/muskos/geosite.dat': 0o644,
     './usr/libexec/muskos/geoip.dat': 0o644,

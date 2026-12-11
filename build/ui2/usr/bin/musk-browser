@@ -9,6 +9,13 @@ export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/0}
 export PULSE_SERVER=${PULSE_SERVER:-unix:$XDG_RUNTIME_DIR/pulse/native}
 LOG=/var/log/musk-browser.log
 
+if [ ! -x /usr/bin/chromium ]; then
+  if command -v apk >/dev/null 2>&1 && command -v xterm >/dev/null 2>&1 &&
+     [ -n "$DISPLAY" ]; then
+    exec xterm -T "Установка Chromium" -e /usr/bin/musk-browser-setup "$@"
+  fi
+fi
+
 if [ -x /usr/bin/chromium ]; then
   # MuskOS runs the desktop session as root; Chromium refuses its sandbox in
   # that case.  There is one user on the machine, so --no-sandbox is the

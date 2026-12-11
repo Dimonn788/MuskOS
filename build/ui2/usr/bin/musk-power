@@ -1,26 +1,46 @@
 #!/bin/sh
-# musk-power - tiny power menu: musk-power [reboot|poweroff]
+# musk-power - power menu: musk-power [reboot|poweroff]
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 HOME=${HOME:-/root}
 
-case "$1" in
-  reboot)
+do_power()
+{
+  mode=$1
+  sync
+  # The normal OpenRC shutdown can wait for a stuck service (DHCP, NFS, ...).
+  # Keep a splash on screen and force the action if it takes longer than 12 s.
+  if [ "$mode" = reboot ]; then
+    ( sleep 12; /sbin/reboot -f ) >/dev/null 2>&1 &
+  else
+    ( sleep 12; /sbin/poweroff -f ) >/dev/null 2>&1 &
+  fi
+  if [ -n "$DISPLAY" ] && command -v musk-shutdown >/dev/null 2>&1; then
+    if [ "$mode" = reboot ]; then
+      exec musk-shutdown --reboot
+    else
+      exec musk-shutdown
+    fi
+  fi
+  if [ "$mode" = reboot ]; then
     echo "[musk-power] rebooting"
-    sync
-    exec reboot ;;
-  poweroff)
-    echo "[musk-power] shutting down"
-    sync
-    exec poweroff ;;
+    exec reboot
+  fi
+  echo "[musk-power] shutting down"
+  exec poweroff
+}
+
+case "$1" in
+  reboot) do_power reboot ;;
+  poweroff) do_power poweroff ;;
 esac
 
 if command -v rofi >/dev/null 2>&1 && [ -n "$DISPLAY" ]; then
   CHOICE=$(printf 'Cancel\nReboot\nShut down' | rofi -dmenu -p "Power" \
     -config "$HOME/.config/rofi/config.rasi" -normal-window 2>/dev/null)
   case "$CHOICE" in
-    Reboot) sync; exec reboot ;;
-    "Shut down") sync; exec poweroff ;;
+    Reboot) do_power reboot ;;
+    "Shut down") do_power poweroff ;;
   esac
   exit 0
 fi
