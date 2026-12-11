@@ -36,9 +36,6 @@ POST_INSTALL = r'''#!/bin/sh
 # One-time desktop runtime setup for 0.5.5: PipeWire (browser sound) and Mesa
 # (3D / WebGL / VA-API).  Runs in the background after the files are installed,
 # so a slow download never blocks the updater.  Safe to run on every update.
-if [ -e /usr/bin/pipewire ] && [ -e /usr/lib/dri/radeonsi_dri.so ]; then
-    exit 0
-fi
 command -v apk >/dev/null 2>&1 || exit 0
 mkdir -p /var/log /var/lib/muskos 2>/dev/null
 (
