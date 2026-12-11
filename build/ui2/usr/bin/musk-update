@@ -25,6 +25,7 @@ umask 022
 CONF=/etc/muskos/update.conf
 [ -r "$CONF" ] && . "$CONF"
 BASE=${BASE:-https://muskos.lovable.app}
+MANIFEST_URL=${MANIFEST_URL:-}
 CHANNEL=${CHANNEL:-stable}
 STATE_DIR=/var/lib/muskos/updates
 STATE="$STATE_DIR/state"
@@ -100,6 +101,14 @@ notes() {
 fetch_manifest() {
   command -v wget >/dev/null 2>&1 || die "wget не найден (пакет busybox)"
   rm -f "$MF.tmp"
+  if [ -n "$MANIFEST_URL" ]; then
+    wget -q -T 25 -O "$MF.tmp" "$MANIFEST_URL" 2>/dev/null && \
+      [ "$(head -c 1 "$MF.tmp" 2>/dev/null)" = "{" ] && {
+        mv -f "$MF.tmp" "$MF"; return 0;
+      }
+    rm -f "$MF.tmp"
+    return 1
+  fi
   if wget -q -T 25 -O "$MF.tmp" "$BASE/updates/manifest.json" 2>/dev/null ||
      wget -q -T 25 -O "$MF.tmp" "$BASE/updates/$CHANNEL.json" 2>/dev/null; then
     case "$(head -c 1 "$MF.tmp" 2>/dev/null)" in
@@ -123,8 +132,20 @@ state_get() {
 resolve_url() {
   case "$1" in
     http://*|https://*) printf '%s' "$1" ;;
-    /*) printf '%s%s' "$BASE" "$1" ;;
-    *) printf '%s/updates/%s' "$BASE" "$1" ;;
+    /*)
+      if [ -n "$MANIFEST_URL" ] && [ "${MANIFEST_URL%/manifest.json}" != "$MANIFEST_URL" ]; then
+        printf '%s/%s' "${MANIFEST_URL%/manifest.json}" "${1##*/}"
+      else
+        printf '%s%s' "$BASE" "$1"
+      fi
+      ;;
+    *)
+      if [ -n "$MANIFEST_URL" ] && [ "${MANIFEST_URL%/manifest.json}" != "$MANIFEST_URL" ]; then
+        printf '%s/%s' "${MANIFEST_URL%/manifest.json}" "$1"
+      else
+        printf '%s/updates/%s' "$BASE" "$1"
+      fi
+      ;;
   esac
 }
 

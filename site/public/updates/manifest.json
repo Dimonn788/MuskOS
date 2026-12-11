@@ -2,10 +2,10 @@
   "version": "0.5.5renew",
   "codename": "Renew",
   "channel": "stable",
-  "released": "2026-12-10",
+  "released": "2026-12-11",
   "min_version": "0.5.0",
-  "size": 1814865,
-  "sha256": "EB50E86ADCAAA94B10800ABCEE10B1252D32FF026CD90CC373BC34C6A7B4AF21",
+  "size": 1815133,
+  "sha256": "3A64D0AE5C63FDD8055571B8CD09953DFF8660526B48D9DCEF484F8B9CB33A8C",
   "url": "/updates/muskos-0.5.5renew-update.tar.gz",
   "notes": [
     "Новый премиальный интерфейс: обновлённый графический установщик, live-среда и рабочий стол.",

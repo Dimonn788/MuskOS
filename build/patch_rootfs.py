@@ -39,8 +39,7 @@ REPLACE = {
 # new files (path -> mode)
 ADD = {
     './etc/muskos/theme.conf': 0o644,
-    './etc/muskos/update.conf': 0o644,
-    './usr/bin/musk-apply-theme': 0o755,
+    './etc/muskos/update.conf': 0o644,    './usr/bin/musk-apply-theme': 0o755,
     './usr/bin/musk-update': 0o755,
     './usr/bin/musk-update-gui': 0o755,
     './usr/bin/musk-menu': 0o755,
@@ -242,6 +241,8 @@ def main():
             new_data = new_data.replace(b'0.4 (', b'0.5 (')
             new_data = new_data.replace(b'Harrier', b'Renew')
             new_data = new_data.replace(b'Kestrel', b'Renew')
+            new_data = new_data.replace(b'https://muskos.invalid/',
+                                        b'https://github.com/Dimonn788/MuskOS')
             if new_data != data:
                 changed.append(effective + ' (version)')
                 version_changed += 1

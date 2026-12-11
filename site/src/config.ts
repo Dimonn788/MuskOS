@@ -13,6 +13,6 @@ export const SITE_CONFIG = {
   manifestUrl: '/updates/manifest.json',
   isoSize: '229 МБ',
   /** Заглушка до публикации контрольной суммы релиза. */
-  isoSha256: 'E00B05627179F3DE22CC40BA908A39491D0A2B46FE6684323D2981F058DD6AD5',
+  isoSha256: '3A7006E8524F847134A65CB33FC14F377A7212D477902E083BFC464DC971F02D',
   year: 2026,
 } as const
