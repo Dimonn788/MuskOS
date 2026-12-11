@@ -1,12 +1,12 @@
 {
   "version": "0.5.5renew",
-  "build": "3B73",
+  "build": "3FDD",
   "codename": "Renew",
   "channel": "stable",
   "released": "2026-12-11",
   "min_version": "0.5.0",
-  "size": 54699556,
-  "sha256": "48E25B60DE723F7DA9EF106F1C5DA0B12726D833EE3FEEB5100E6D07697884F6",
+  "size": 54699551,
+  "sha256": "7954D1DEAB3A42EA68F23ADD307A065960C2F82139168D22085547CC99404E5E",
   "url": "/updates/muskos-0.5.5renew-update.tar.gz",
   "notes": [
     "Новый клиент VPN: подписки, серверы VLESS/Reality и Trojan, тест пинга, режим TUN.",
