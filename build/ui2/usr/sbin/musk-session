@@ -53,6 +53,35 @@ stop_audio() {
   [ -n "$PW_PID" ] && kill "$PW_PID" 2>/dev/null
 }
 
+# --- GPU KMS driver ---------------------------------------------------------
+# The initramfs only brings up the firmware framebuffer (simpledrm/efifb), so
+# /dev/dri/card0 exists but there is no render node and Mesa falls back to
+# llvmpipe.  Load the real driver here, after the root filesystem (and its
+# /lib/firmware) is available, then let Xorg/modesetting use glamor on it.
+GPU_LOG=/var/log/gpu.log
+: > "$GPU_LOG" 2>/dev/null
+for m in amdgpu radeon i915 nouveau; do
+  modprobe -q "$m" 2>/dev/null
+  grep -q "^$m " /proc/modules && break
+done
+if grep -q '^amdgpu ' /proc/modules; then
+  echo "[session] amdgpu loaded" >> "$GPU_LOG"
+else
+  echo "[session] amdgpu not loaded" >> "$GPU_LOG"
+  modprobe -v amdgpu >> "$GPU_LOG" 2>&1
+  dmesg 2>/dev/null | grep -iE 'amdgpu|firmware|drm' | tail -30 >> "$GPU_LOG"
+fi
+for i in $(seq 1 40); do
+  [ -e /dev/dri/renderD128 ] && break
+  sleep 0.1
+done
+
+DRIVER=modesetting
+if grep -q '^amdgpu ' /proc/modules 2>/dev/null &&
+   [ -e /usr/lib/xorg/modules/drivers/amdgpu_drv.so ]; then
+  DRIVER=amdgpu
+fi
+
 # --- write a minimal Xorg config that matches the device we actually have
 if [ -e /dev/dri/card0 ]; then
   # KMS driver (vboxvideo, simpledrm, virtio-gpu, i915, amdgpu, ...) -> generic modesetting
@@ -64,7 +93,7 @@ if [ -e /dev/dri/card0 ]; then
   cat > /etc/X11/xorg.conf.d/99-musk-auto.conf <<XCONF
 Section "Device"
     Identifier "musk-auto"
-    Driver "modesetting"
+    Driver "$DRIVER"
 $GLAMOR
 EndSection
 Section "Screen"

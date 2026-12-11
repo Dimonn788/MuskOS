@@ -46,7 +46,8 @@ mkdir -p /var/log /var/lib/muskos 2>/dev/null
     apk update
     for p in pipewire pipewire-pulse wireplumber dbus \
              mesa mesa-dri-gallium mesa-egl mesa-gbm mesa-gl mesa-gles \
-             mesa-va-gallium libva libva-utils mesa-utils chromium; do
+             mesa-va-gallium libva libva-utils mesa-utils chromium \
+             xf86-video-amdgpu linux-firmware-amdgpu; do
         apk add --no-progress "$p"
     done
 ) >>/var/log/musk-media-setup.log 2>&1 &
