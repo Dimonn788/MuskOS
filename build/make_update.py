@@ -40,6 +40,7 @@ if [ -e /usr/bin/pipewire ] && [ -e /usr/lib/dri/radeonsi_dri.so ]; then
     exit 0
 fi
 command -v apk >/dev/null 2>&1 || exit 0
+mkdir -p /var/log /var/lib/muskos 2>/dev/null
 (
     sleep 5
     apk update
