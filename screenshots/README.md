@@ -1,7 +1,7 @@
 # Скриншоты MuskOS 0.5.5 «Renew»
 
-Все изображения сняты с финальной сборки `muskos-0.5.5renew.iso`
-(SHA-256 `3A7006E8524F847134A65CB33FC14F377A7212D477902E083BFC464DC971F02D`).
+Все изображения сняты с финальной сборки `0.5.5.D077.iso`
+(SHA-256 `912A4674867B2424D22FDC5268466598F0766F1635A85C5CA447D22DBCF66D36`).
 
 `00-overview.png` — общая подборка, остальные файлы — отдельные кадры.
 
@@ -17,8 +17,8 @@
 | `09c-website-updates.jpg` | сайт, раздел обновлений |
 | `10-installer-disk.png` | framebuffer-установщик, выбор диска |
 | `11-installer-options.png` | framebuffer-установщик, параметры |
-| `12-installer-confirm.png` | framebuffer-установщик, подтверждение |
-| `13-installer-confirm-typed.png` | подтверждение имени компьютера |
+| `12-installer-confirm.png` | framebuffer-установщик, подтверждение (мышью или именем) |
+| `13-installer-confirm-typed.png` | подтверждение именем компьютера |
 | `14-installer-progress.png` | установка, прогресс и журнал |
 
 Скриншоты установщика на framebuffer сняты в QEMU (1280×800), GTK-приложения —

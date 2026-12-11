@@ -34,6 +34,7 @@ virtio_pci virtio_blk ahci ata_piix sd_mod sr_mod cdrom isofs ext4
 nvme nvme_core t10-pi sdhci sdhci-pci sdhci-acpi mmc_core mmc_block
 hv_storvsc vmw_pvscsi i2c-hid hid-multitouch
 vfat fat msdos exfat ntfs3 nls_cp437 nls_iso8859-1 nls_ascii nls_utf8
+tun
 vboxvideo vmwgfx bochs virtio-gpu
 i915 amdgpu radeon nouveau
 drm_ttm_helper ttm drm_exec drm_suballoc_helper drm_display_helper
@@ -73,6 +74,16 @@ def main():
         raise SystemExit('APK not found: %s' % apk)
 
     tar = tarfile.open(apk, 'r:*')
+    global MODVER, MODROOT
+    ver = None
+    for n in tar.getnames():
+        if n.startswith('lib/modules/') and n.endswith('/modules.dep'):
+            ver = n.split('/')[2]
+            break
+    if not ver:
+        raise SystemExit('APK has no lib/modules/*/modules.dep: %s' % apk)
+    MODVER = ver
+    MODROOT = 'lib/modules/' + MODVER
     dep = tar.extractfile(MODROOT + '/modules.dep').read().decode()
 
     deps = {}

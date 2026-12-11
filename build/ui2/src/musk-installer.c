@@ -38,6 +38,7 @@ static GtkWidget *log_view;
 static GtkWidget *progress;
 static GtkWidget *percent_label;
 static GtkWidget *status_label;
+static GtkWidget *spinner;
 static GtkWidget *back_btn;
 static GtkWidget *next_btn;
 static GtkWidget *cancel_btn;
@@ -455,6 +456,7 @@ static void on_child_exit(GPid pid, gint status, gpointer data)
     g_spawn_close_pid(pid);
     child_pid = 0;
     running = FALSE;
+    if (spinner) gtk_spinner_stop(GTK_SPINNER(spinner));
     install_done = (status == 0);
     if (status == 0) {
         stage_idx = 6;
@@ -518,8 +520,9 @@ static void start_install(void)
     gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(progress), 0.0);
     gtk_label_set_markup(GTK_LABEL(percent_label),
                          "<span size='x-large' weight='bold'>0%</span>");
-    gtk_label_set_text(GTK_LABEL(status_label), "Идёт установка. Это может занять время.");
+    gtk_label_set_text(GTK_LABEL(status_label), "MuskOS устанавливается…");
     show_page("progress");
+    if (spinner) gtk_spinner_start(GTK_SPINNER(spinner));
 
     if (!g_spawn_async_with_pipes(NULL, argv, NULL,
             G_SPAWN_SEARCH_PATH | G_SPAWN_DO_NOT_REAP_CHILD,
@@ -530,6 +533,7 @@ static void start_install(void)
         if (err)
             g_error_free(err);
         gtk_label_set_text(GTK_LABEL(status_label), "Ошибка запуска установщика.");
+        if (spinner) gtk_spinner_stop(GTK_SPINNER(spinner));
         gtk_button_set_label(GTK_BUTTON(next_btn), "Закрыть");
         gtk_widget_set_sensitive(next_btn, TRUE);
         gtk_widget_hide(cancel_btn);
@@ -790,6 +794,9 @@ static GtkWidget *page_progress(void)
     gtk_container_set_border_width(GTK_CONTAINER(v), 4);
 
     row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+    spinner = gtk_spinner_new();
+    gtk_widget_set_valign(spinner, GTK_ALIGN_CENTER);
+    gtk_box_pack_start(GTK_BOX(row), spinner, FALSE, FALSE, 0);
     status_label = gtk_label_new("Подготовка…");
     gtk_label_set_xalign(GTK_LABEL(status_label), 0.0f);
     gtk_widget_set_halign(status_label, GTK_ALIGN_START);

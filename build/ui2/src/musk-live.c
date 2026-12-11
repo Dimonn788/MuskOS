@@ -67,6 +67,7 @@ enum {
     A_REFRESH,
     A_HOST,
     A_CONF,
+    A_CONFOK,
     A_MODAL_YES = 20,
     A_MODAL_NO,
     A_DISK0 = 100,
@@ -98,6 +99,8 @@ static int anim_on = 1;               /* /etc/muskos/theme.conf ANIMATIONS=0 */
  * and modal transitions are time based and capped by the main loop. */
 static long long modal_t0 = 0;
 static long long done_t0 = 0;
+static char toast[160];
+static long long toast_t0 = 0;
 
 #define RAIL_W 292
 #define CONTENT_X (RAIL_W + 48)
@@ -115,6 +118,7 @@ static Disk disks[MAX_DISKS];
 static int ndisks = 0, disk_sel = -1;
 static char hostname[64] = "muskos";
 static char conf_host[64];
+static int conf_check = 0;            /* mouse confirmation of the data wipe */
 static int ed_sel = 0;                /* 0 standard, 1 white, 2 stream, 3 console */
 static int ai_sel = 0;                /* 0 cloud, 1 local, 2 none */
 
@@ -146,6 +150,8 @@ static void scan_disks(void);
 static void start_install(void);
 static void on_key(int code, int value);
 static void on_mouse(int x, int y, int left);
+static void set_toast(const char *msg);
+static void save_invert_y(int on);
 
 static int fp(int v) { int r = gfx_u(v); return r < 9 ? 9 : r; }
 
@@ -195,6 +201,7 @@ static double ease_out(double t)
 
 static int anim_active(void)
 {
+    if (toast[0] && now_ms() - toast_t0 < 3200) return 1;
     if (!anim_on) return 0;
     if (screen == SCR_PROG) return 1;
     if (modal && (double)(now_ms() - modal_t0) < 170.0) return 1;
@@ -610,7 +617,7 @@ static void draw_confirm(void)
 
     int okc = (conf_host[0] && !strcmp(conf_host, hostname));
     text(fp(10), gfx_x(CONTENT_X), gfx_y(574), C_MUTED,
-         okc ? "ИМЯ ПОДТВЕРЖДЕНО" : "ВВЕДИТЕ ИМЯ КОМПЬЮТЕРА ДЛЯ ПОДТВЕРЖДЕНИЯ");
+         okc ? "ИМЯ ПОДТВЕРЖДЕНО" : "ВВЕДИТЕ ИМЯ КОМПЬЮТЕРА ИЛИ ОТМЕТЬТЕ ПОДТВЕРЖДЕНИЕ");
     int fx = gfx_x(CONTENT_X), fy = gfx_y(586), fw = gfx_u(520), fh = gfx_u(46);
     int fhov = inside(fx, fy, fw, fh);
     if (is_focused(A_CONF)) focus_ring(fx, fy, fw, fh, gfx_u(9));
@@ -624,9 +631,27 @@ static void draw_confirm(void)
     if (okc) icon_check(fx + fw - gfx_u(24), fy + fh / 2, gfx_u(16), C_OK);
     hit_add(fx, fy, fw, fh, A_CONF, 1);
 
+    /* Mouse-only confirmation: a broken or missing keyboard must never make
+     * the installer unusable. */
+    int cy = gfx_y(648), cs = gfx_u(22);
+    int chov = inside(gfx_x(CONTENT_X), cy - gfx_u(4), gfx_u(CONTENT_W), gfx_u(30));
+    if (is_focused(A_CONFOK)) focus_ring(gfx_x(CONTENT_X) - gfx_u(3), cy - gfx_u(3),
+                                         cs + gfx_u(6), cs + gfx_u(6), gfx_u(5));
+    panel(gfx_x(CONTENT_X), cy, cs, cs, gfx_u(5),
+          conf_check ? C_ACCENT : (chov ? 0x1A2029 : 0x0D1117),
+          conf_check ? C_ACCENT : (chov ? C_BORDER2 : C_BORDER));
+    if (conf_check)
+        icon_check(gfx_x(CONTENT_X) + cs / 2, cy + cs / 2, gfx_u(14), C_ONACC);
+    text(fp(12), gfx_x(CONTENT_X) + cs + gfx_u(14), cy + gfx_u(16),
+         conf_check ? C_TEXT : C_DIM,
+         "Я понимаю, что все данные на выбранном диске будут удалены");
+    hit_add(gfx_x(CONTENT_X), cy - gfx_u(6), gfx_u(CONTENT_W), gfx_u(34),
+            A_CONFOK, 1);
+
+    int ready = okc || conf_check;
     int by = gfx_y(714), bh = gfx_u(52);
     int bw2 = gfx_u(150), bw1 = gfx_u(210);
-    button(W - gfx_x(64) - bw1, by, bw1, bh, "Установить", okc ? 1 : 4, A_GO);
+    button(W - gfx_x(64) - bw1, by, bw1, bh, "Установить", ready ? 1 : 4, A_GO);
     button(W - gfx_x(64) - bw1 - gfx_u(12) - bw2, by, bw2, bh, "Назад", 3, A_BACK);
 }
 
@@ -1153,6 +1178,11 @@ static void do_action(int id)
         focus_id = A_CONF;
         dirty = 1;
         break;
+    case A_CONFOK:
+        conf_check = !conf_check;
+        focus_id = A_CONFOK;
+        dirty = 1;
+        break;
     case A_POWEROFF:
         modal = 1;
         modal_t0 = now_ms();
@@ -1180,12 +1210,14 @@ static void do_action(int id)
             focus_id = A_HOST;
         } else if (screen == SCR_OPT && hostname[0]) {
             conf_host[0] = 0;
+            conf_check = 0;
             go_screen(SCR_CONF);
-            focus_id = A_CONF;
+            focus_id = A_CONFOK;
         }
         break;
     case A_GO:
-        if (screen == SCR_CONF && conf_host[0] && !strcmp(conf_host, hostname))
+        if (screen == SCR_CONF && (conf_check ||
+            (conf_host[0] && !strcmp(conf_host, hostname))))
             start_install();
         break;
     case A_REBOOT_NOW:
@@ -1202,6 +1234,14 @@ static void on_key(int code, int value)
         return;
     }
     if (value == 0) return;
+
+    if (code == KEY_F2) {
+        int on = !input_get_invert_y();
+        input_set_invert_y(on);
+        save_invert_y(on);
+        set_toast(on ? "Инверсия мыши: включена" : "Инверсия мыши: выключена");
+        return;
+    }
 
     if (modal) {
         if (code == KEY_ESC) { modal = 0; dirty = 1; }
@@ -1223,7 +1263,8 @@ static void on_key(int code, int value)
     if (code == KEY_ENTER || code == KEY_KPENTER) {
         if (focus_id == A_HOST) do_action(A_NEXT);
         else if (focus_id == A_CONF) {
-            if (conf_host[0] && !strcmp(conf_host, hostname)) do_action(A_GO);
+            if (conf_check || (conf_host[0] && !strcmp(conf_host, hostname)))
+                do_action(A_GO);
         } else if (focus_id != A_NONE) do_action(focus_id);
         return;
     }
@@ -1362,6 +1403,38 @@ static void scan_disks(void)
 
 /* ------------------------------------------------------------------ draw */
 
+static void set_toast(const char *msg)
+{
+    snprintf(toast, sizeof(toast), "%s", msg);
+    toast_t0 = now_ms();
+    dirty = 1;
+}
+
+static void draw_toast(void)
+{
+    if (!toast[0]) return;
+    long long age = now_ms() - toast_t0;
+    if (age >= 3200) { toast[0] = 0; return; }
+    int font = fp(11);
+    int tw = text_w(font, toast);
+    int w = tw + gfx_u(40), h = gfx_u(42);
+    int x = W - w - gfx_u(28), y = gfx_u(24);
+    unsigned a = 255;
+    if (age > 2700) a = (unsigned)(255.0 * (3200.0 - (double)age) / 500.0);
+    gfx_set_alpha((float)a / 255.0f);
+    panel(x, y, w, h, gfx_u(10), C_CARD3, C_BORDER2);
+    text(font, x + gfx_u(20), y + h / 2 + gfx_u(5), C_TEXT, toast);
+    gfx_set_alpha(1.0f);
+}
+
+static void save_invert_y(int on)
+{
+    FILE *f = fopen("/etc/muskos/input.conf", "w");
+    if (!f) return;
+    fprintf(f, "# MuskOS live input settings\nINVERT_Y=%d\n", on ? 1 : 0);
+    fclose(f);
+}
+
 static void draw(void)
 {
     nhits = 0;
@@ -1392,6 +1465,7 @@ static void draw(void)
     }
 
     draw_cursor(mx, my);
+    draw_toast();
     present();
 }
 

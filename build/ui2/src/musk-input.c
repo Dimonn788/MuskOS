@@ -5,6 +5,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -33,9 +34,29 @@ static int sw = 0, sh = 0;
 static int mx = 0, my = 0, left = 0;
 static int have_mouse = 0;
 static int have_kbd = 0;
+static int invert_y = 0;
 
 static musk_key_cb key_cb = NULL;
 static musk_mouse_cb mouse_cb = NULL;
+
+void input_set_invert_y(int on) { invert_y = on ? 1 : 0; }
+int input_get_invert_y(void) { return invert_y; }
+
+static void load_invert_y(void)
+{
+    const char *env = getenv("MUSK_INVERT_Y");
+    if (env) invert_y = (env[0] == '1');
+    FILE *f = fopen("/etc/muskos/input.conf", "r");
+    if (!f) return;
+    char line[128];
+    while (fgets(line, sizeof(line), f)) {
+        char *p = line;
+        while (*p == ' ' || *p == '\t') p++;
+        if (!strncmp(p, "INVERT_Y=", 9))
+            invert_y = (p[9] == '1');
+    }
+    fclose(f);
+}
 
 #define TESTBIT(arr, bit) \
     (((arr)[(bit) / (8 * sizeof(unsigned long))] >> \
@@ -114,6 +135,7 @@ int input_init(int screen_w, int screen_h)
     mx = sw / 2;
     my = sh / 2;
     left = 0;
+    load_invert_y();
 
     /* The live image starts the welcome screen as early as possible; the
      * input devices may still be appearing.  Retry for a few seconds. */
@@ -173,7 +195,11 @@ static void handle_evdev(Dev *d)
         } else if (d->kind == DEV_MOUSE_REL) {
             if (ev.type == EV_REL) {
                 if (ev.code == REL_X) { mx += (int)(ev.value * 1.7); clamp_cursor(); mouse_notify(); }
-                else if (ev.code == REL_Y) { my += (int)(ev.value * 1.7); clamp_cursor(); mouse_notify(); }
+                else if (ev.code == REL_Y) {
+                    int dy = (int)(ev.value * 1.7);
+                    my += invert_y ? -dy : dy;
+                    clamp_cursor(); mouse_notify();
+                }
             }
         } else if (d->kind == DEV_MOUSE_ABS && ev.type == EV_ABS) {
             if (ev.code == ABS_X && d->maxx > d->minx) {
@@ -181,6 +207,7 @@ static void handle_evdev(Dev *d)
                 clamp_cursor(); mouse_notify();
             } else if (ev.code == ABS_Y && d->maxy > d->miny) {
                 my = (int)((long)(ev.value - d->miny) * (sh - 1) / (d->maxy - d->miny));
+                if (invert_y) my = (sh - 1) - my;
                 clamp_cursor(); mouse_notify();
             }
         }
@@ -198,10 +225,12 @@ static void handle_legacy(void)
             legacy_n = 0;
             int b = legacy_buf[0];
             int dx = (signed char)legacy_buf[1];
-            int dy = (signed char)legacy_buf[2];
+            /* PS/2 mice report Y with positive = up, while evdev (and the
+             * screen) use positive = down.  Normalise before applying. */
+            int dy = -(signed char)legacy_buf[2];
             if (dx || dy) {
                 mx += (int)(dx * 1.7);
-                my += (int)(dy * 1.7);
+                my += (int)((invert_y ? -dy : dy) * 1.7);
                 clamp_cursor();
             }
             int nl = (b & 1) ? 1 : 0;

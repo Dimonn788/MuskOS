@@ -51,6 +51,10 @@ def main():
     with open(OUT_IMG, 'rb') as f, gzip.GzipFile(OUT_GZ, 'wb', compresslevel=9, mtime=0) as o:
         shutil.copyfileobj(f, o, 1024 * 1024)
 
+    # keep the plain kernel next to the images: test_boot boots it directly
+    shutil.copyfile(os.path.join(HERE, 'kernel', 'vmlinuz'),
+                    os.path.join(WORK, 'out', 'bzImage'))
+
     print('patched boot.img.gz ->', OUT_GZ, os.path.getsize(OUT_GZ), 'bytes')
 
 

@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=VPN
+Name[ru]=VPN
+GenericName=VPN client
+GenericName[ru]=Клиент VPN
+Comment=Subscriptions, VLESS/Reality and Trojan servers
+Comment[ru]=Подписки, серверы VLESS/Reality и Trojan
+Exec=musk-vpn
+TryExec=musk-vpn
+Icon=/usr/share/muskos/icons/vpn-128.png
+Terminal=false
+Categories=Network;Security;
+Keywords=vpn;vless;reality;proxy;
+StartupNotify=true

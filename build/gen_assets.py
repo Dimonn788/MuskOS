@@ -114,6 +114,56 @@ WALLPAPERS = {
             (0.84, 0.86, 0.46, 0.38, (92, 46, 32), 0.22),
         ],
         ribbons=[]),
+    'midnight': dict(
+        top=(4, 5, 10), bottom=(7, 9, 16), vignette=0.66, grain=0, stars=420,
+        glows=[
+            (0.72, 0.08, 0.52, 0.46, (52, 60, 128), 0.34),
+            (0.16, 0.62, 0.64, 0.52, (22, 34, 76), 0.30),
+            (0.52, 0.96, 0.70, 0.40, (122, 92, 52), 0.18),
+        ],
+        ribbons=[
+            (0.30, 0.03, 1.2, 2.1, 0.040, (126, 140, 246), 0.16),
+            (0.58, 0.04, 1.6, 5.0, 0.052, (88, 104, 190), 0.12),
+        ]),
+    'sand': dict(
+        top=(14, 11, 8), bottom=(24, 18, 12), vignette=0.60, grain=0, stars=0,
+        glows=[
+            (0.18, 0.20, 0.66, 0.50, (196, 152, 92), 0.30),
+            (0.84, 0.78, 0.58, 0.50, (146, 92, 48), 0.26),
+        ],
+        ribbons=[
+            (0.46, 0.03, 0.9, 1.4, 0.070, (232, 194, 138), 0.12),
+        ]),
+    'forest': dict(
+        top=(3, 9, 7), bottom=(6, 15, 11), vignette=0.64, grain=0, stars=80,
+        glows=[
+            (0.22, 0.80, 0.60, 0.50, (24, 96, 62), 0.36),
+            (0.80, 0.28, 0.50, 0.42, (104, 122, 52), 0.22),
+            (0.10, 0.16, 0.42, 0.36, (70, 58, 30), 0.18),
+        ],
+        ribbons=[
+            (0.62, 0.04, 1.3, 2.8, 0.044, (96, 196, 128), 0.16),
+        ]),
+    'violet': dict(
+        top=(8, 5, 12), bottom=(12, 7, 18), vignette=0.68, grain=0, stars=220,
+        glows=[
+            (0.26, 0.18, 0.58, 0.46, (108, 56, 148), 0.36),
+            (0.82, 0.74, 0.52, 0.46, (62, 36, 108), 0.30),
+            (0.52, 0.98, 0.66, 0.38, (150, 96, 62), 0.16),
+        ],
+        ribbons=[
+            (0.38, 0.04, 1.5, 3.3, 0.048, (186, 122, 236), 0.18),
+        ]),
+    'ice': dict(
+        top=(6, 10, 14), bottom=(10, 16, 21), vignette=0.62, grain=0, stars=260,
+        glows=[
+            (0.18, 0.10, 0.56, 0.44, (110, 150, 176), 0.30),
+            (0.84, 0.48, 0.52, 0.44, (48, 96, 126), 0.26),
+            (0.46, 0.96, 0.68, 0.40, (120, 100, 70), 0.14),
+        ],
+        ribbons=[
+            (0.44, 0.03, 1.1, 0.9, 0.046, (176, 210, 226), 0.14),
+        ]),
 }
 
 
@@ -254,12 +304,25 @@ def draw_installer(size=192, color=(230, 233, 240)):
     return img
 
 
+def draw_vpn(size=192, color=(230, 233, 240)):
+    img, d = icon_canvas(size)
+    s = size / 192.0
+    d.line([(96 * s, 22 * s), (160 * s, 46 * s), (160 * s, 100 * s),
+            (96 * s, 170 * s), (32 * s, 100 * s), (32 * s, 46 * s),
+            (96 * s, 22 * s)],
+           fill=color + (255,), width=int(9 * s), joint='curve')
+    d.ellipse([84 * s, 70 * s, 108 * s, 94 * s], fill=color + (255,))
+    d.polygon([(88 * s, 90 * s), (104 * s, 90 * s), (110 * s, 126 * s),
+               (82 * s, 126 * s)], fill=color + (255,))
+    return img
+
+
 def make_icons():
     os.makedirs(IC, exist_ok=True)
     specs = {'logo': draw_logo, 'terminal': draw_terminal, 'files': draw_files,
              'browser': draw_browser, 'settings': draw_settings, 'power': draw_power,
              'sound': draw_sound, 'calendar': draw_calendar,
-             'installer': draw_installer}
+             'installer': draw_installer, 'vpn': draw_vpn}
     gold = (217, 174, 99)
     for name, fn in specs.items():
         big = fn(192)

@@ -136,6 +136,9 @@ BASE_ONLY = {'etc/muskos/version'}
 try:
     import patch_rootfs as _pr
     BASE_ONLY |= {n[2:] if n.startswith('./') else n for n in _pr.VERSION_FILES}
+    # Third-party binaries (Xray) live in the base rootfs only; the live image
+    # must keep them from the base and must not ship a duplicate in the delta.
+    BASE_ONLY |= {n[2:] if n.startswith('./') else n for n in _pr.EXTRA_SRC}
 except Exception:
     BASE_ONLY |= {'etc/os-release', 'etc/motd', 'etc/issue', 'usr/bin/muskfetch'}
 

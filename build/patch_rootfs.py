@@ -52,6 +52,8 @@ ADD = {
     './usr/bin/musk-desktop': 0o755,
     './usr/bin/musk-files': 0o755,
     './usr/bin/musk-installer': 0o755,
+    './usr/bin/musk-vpn': 0o755,
+    './usr/libexec/muskos/xray': 0o755,
     './usr/bin/musk-gpu': 0o755,
     './usr/bin/musk-superkey': 0o755,
     './etc/muskos/panel.conf': 0o644,
@@ -64,9 +66,11 @@ ADD = {
     './usr/share/applications/musk-calendar.desktop': 0o644,
     './usr/share/applications/musk-installer.desktop': 0o644,
     './usr/share/applications/musk-update.desktop': 0o644,
+    './usr/share/applications/musk-vpn.desktop': 0o644,
     './usr/share/muskos/sounds/test.wav': 0o644,
 }
-for _name in ('aurora', 'ember', 'graphite', 'ocean', 'musk'):
+for _name in ('aurora', 'ember', 'graphite', 'ocean', 'musk',
+              'midnight', 'sand', 'forest', 'violet', 'ice'):
     ADD['./usr/share/muskos/wallpapers/%s.png' % _name] = 0o644
 for _set in ('icons', 'icons-dark', 'icons-light'):
     _dir = u2('usr/share/muskos/' + _set)
@@ -87,6 +91,8 @@ NEW_DIRS = (
     './usr/share/muskos/icons-light',
     './usr/share/muskos/openbox-buttons',
     './usr/share/muskos/sounds',
+    './usr/libexec',
+    './usr/libexec/muskos',
 )
 
 # whole trees copied from build/ into the rootfs (kernel modules since 0.4.4)
@@ -94,6 +100,12 @@ ADD_TREES = [
     (os.path.join(HERE, 'kernel', 'lib', 'modules'), './lib/modules'),
     (os.path.join(HERE, 'firmware', 'lib', 'firmware'), './lib/firmware'),
 ]
+
+
+# files that live outside build/ui2 (large third-party binaries)
+EXTRA_SRC = {
+    './usr/libexec/muskos/xray': os.path.join(HERE, 'vpn', 'xray'),
+}
 
 
 def collect_tree(local, dest):
@@ -179,7 +191,7 @@ def main():
             raise SystemExit('patch_rootfs: missing ADD_TREES source: %s' % local)
     replacements = {name: open(need(path), 'rb').read()
                     for name, path in REPLACE.items()}
-    additions = {name: (open(need(u2(name[2:])), 'rb').read(), mode)
+    additions = {name: (open(EXTRA_SRC.get(name) or need(u2(name[2:])), 'rb').read(), mode)
                  for name, mode in ADD.items()}
     additions['./etc/muskos/version'] = (VERSION_B + b'\n', 0o644)
 

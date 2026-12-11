@@ -74,12 +74,37 @@ def check_version():
         pass
 
 
+def build_id():
+    """Short content id of the system payload (not of the ISO container).
+
+    The ISO embeds its own version, so a hash of the finished ISO could never
+    be part of that ISO.  The payload (rootfs + live delta) is stable and
+    changes with every build, which is exactly what the update channel needs.
+    """
+    import hashlib
+    h = hashlib.sha256()
+    for p in (os.path.join(WORK, 'out', 'rootfs.tar.gz'), LIVEDESK):
+        with open(p, 'rb') as f:
+            while True:
+                b = f.read(1024 * 1024)
+                if not b:
+                    break
+                h.update(b)
+    return h.hexdigest().upper()[-4:]
+
+
 def main():
     for iso_path, local in FILES.items():
         check_file(local, iso_path)
     check_livedesk(LIVEDESK)
     check_file(LIVEDESK_REMOVE, 'live desktop removal manifest')
     check_version()
+
+    bid = build_id()
+    bid_path = os.path.join(WORK, 'out', 'build-id')
+    with open(bid_path, 'w', encoding='utf-8', newline='\n') as f:
+        f.write(bid + '\n')
+    print('  build id: %s' % bid)
 
     iso = pycdlib.PyCdlib()
     iso.open(ORIG)
@@ -88,6 +113,9 @@ def main():
         print('  updated %-30s %10d bytes' % (iso_path, os.path.getsize(local)))
     iso.update_file_contents(VERSION_FILE, rr_path='/muskos/VERSION')
     print('  updated /muskos/VERSION')
+    iso.add_file(bid_path, iso_path='/MUSKOS/BUILDID.TXT;1',
+                 rr_name='build-id', joliet_path='/muskos/build-id')
+    print('  added   /muskos/build-id             %s' % bid)
 
     iso.add_file(LIVEDESK, iso_path='/MUSKOS/LDELTA.TGZ;1',
                  rr_name='livedesk.delta.tar.gz',

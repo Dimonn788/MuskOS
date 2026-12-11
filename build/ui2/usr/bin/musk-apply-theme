@@ -81,7 +81,7 @@ else
 fi
 if [ "$CLOCK_DATE" = 1 ]; then TIME2='%d.%m.%y'; else TIME2=''; fi
 case "$WALLPAPER" in
-  aurora|ember|graphite|ocean|musk) WALLFILE=/usr/share/muskos/wallpapers/$WALLPAPER.png ;;
+  aurora|ember|graphite|ocean|musk|midnight|sand|forest|violet|ice) WALLFILE=/usr/share/muskos/wallpapers/$WALLPAPER.png ;;
   *) WALLPAPER=none; WALLFILE= ;;
 esac
 

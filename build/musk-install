@@ -329,6 +329,10 @@ VERSION="$VER"
 INSTALLED_ON="$(date)"
 DISK=$DISK
 CONF
+if [ -r "$MEDIA/build-id" ]; then
+  tr -d ' \t\r\n' < "$MEDIA/build-id" > /mnt/target/etc/muskos/build 2>/dev/null
+fi
+[ -s /mnt/target/etc/muskos/build ] || printf '%s\n' "$VER" > /mnt/target/etc/muskos/build
 cat > /mnt/target/etc/fstab <<FSTAB
 LABEL=MUSKROOT  /      ext4  rw,noatime  0 1
 LABEL=MUSKBOOT  /boot  vfat  noauto,rw   0 0

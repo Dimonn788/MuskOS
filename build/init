@@ -28,7 +28,7 @@ if [ -d "$MODDIR" ]; then
            sundance dl2k jme r6040 epic100 ne2k-pci pcnet32 atlantic \
            usbnet r8152 r8153_ecm ax88179_178a asix cdc_ether cdc_ncm \
            rndis_host lan78xx smsc95xx smsc75xx dm9601 mcs7830 \
-           virtio_net vmxnet3 hv_netvsc af_packet \
+           virtio_net vmxnet3 hv_netvsc af_packet tun \
            snd-hda-intel snd-intel8x0 snd-usb-audio; do
     modprobe -q "$m" 2>/dev/null
   done

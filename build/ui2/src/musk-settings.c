@@ -337,8 +337,14 @@ static void on_wall_selected(GtkIconView *view, gpointer data)
 static GtkWidget *make_wallpaper_view(void)
 {
     GtkListStore *store = gtk_list_store_new(3, GDK_TYPE_PIXBUF, G_TYPE_STRING, G_TYPE_STRING);
-    static const char *ids[] = { "aurora", "ember", "graphite", "ocean", "musk", "none" };
-    static const char *names[] = { "Aurora", "Ember", "Graphite", "Ocean", "Musk", "Без обоев" };
+    static const char *ids[] = {
+        "aurora", "ember", "graphite", "ocean", "musk",
+        "midnight", "sand", "forest", "violet", "ice", "none"
+    };
+    static const char *names[] = {
+        "Aurora", "Ember", "Graphite", "Ocean", "Musk",
+        "Midnight", "Sand", "Forest", "Violet", "Ice", "Без обоев"
+    };
     GtkWidget *sw = gtk_scrolled_window_new(NULL, NULL);
     GtkWidget *view;
     guint i;
@@ -805,6 +811,9 @@ static void on_host_apply(GtkButton *b, gpointer data)
     gtk_label_set_text(GTK_LABEL(status_label), "Имя компьютера изменено");
 }
 
+static void theme_reload(void);
+static void accent_reload(void);
+
 static void on_reset(GtkButton *b, gpointer data)
 {
     (void)b;
@@ -812,8 +821,10 @@ static void on_reset(GtkButton *b, gpointer data)
     conf_defaults(&conf);
     conf_save();
     run_cmd("musk-apply-theme >/tmp/musk-apply-theme.log 2>&1");
+    theme_reload();
+    accent_reload();
     gtk_label_set_text(GTK_LABEL(status_label),
-                       "Оформление сброшено. Перезапустите настройки, чтобы увидеть значения.");
+                       "Оформление сброшено.");
 }
 
 static void on_power(GtkButton *b, gpointer data)
@@ -879,7 +890,7 @@ static GtkWidget *page_system(void)
         if (uname(&un) == 0)
             rel = un.release;
         g_snprintf(buf, sizeof buf,
-                   "<small>MuskOS 0.5.0 «Kestrel»\n"
+                   "<small>MuskOS 0.5.5 «Renew»\n"
                    "Ядро: %s\n"
                    "Настройки: /etc/muskos/theme.conf</small>", rel);
     }
@@ -891,6 +902,26 @@ static GtkWidget *page_system(void)
 
 /* ------------------------------------------------------------------ window */
 static GtkCssProvider *accent_provider;
+static GtkCssProvider *theme_provider;
+
+/* musk-apply-theme rewrites ~/.config/gtk-3.0/gtk.css.  GTK only reads that
+ * file when a program starts, so the settings window used to look "broken"
+ * until it was closed and reopened.  Reload the sheet and re-resolve every
+ * widget to apply the new theme in place. */
+static void theme_reload(void)
+{
+    char *path = g_build_filename(g_get_home_dir(), ".config", "gtk-3.0",
+                                  "gtk.css", NULL);
+    if (!theme_provider) {
+        theme_provider = gtk_css_provider_new();
+        gtk_style_context_add_provider_for_screen(
+            gdk_screen_get_default(), GTK_STYLE_PROVIDER(theme_provider),
+            GTK_STYLE_PROVIDER_PRIORITY_USER);
+    }
+    gtk_css_provider_load_from_path(theme_provider, path, NULL);
+    gtk_style_context_reset_widgets(gdk_screen_get_default());
+    g_free(path);
+}
 
 /* Restyle the widgets of this window with the current accent colour, so that
    switching the accent takes effect without restarting the application. */
@@ -924,6 +955,7 @@ static void on_apply(GtkButton *b, gpointer data)
     (void)data;
     apply_theme();
     accent_reload();
+    theme_reload();
     /* Switch this window's own GTK theme immediately, without a restart. */
     g_object_set(gtk_settings_get_default(),
                  "gtk-application-prefer-dark-theme",

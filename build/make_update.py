@@ -33,12 +33,12 @@ WORK = os.path.dirname(HERE)
 VERSION = open(os.path.join(HERE, 'VERSION'), encoding='utf-8').read().strip()
 
 DEFAULT_NOTES = [
-    'Новый премиальный интерфейс: обновлённый графический установщик, live-среда и рабочий стол.',
-    'Плавные переходы и анимации с режимом для слабого железа (ANIMATIONS=0).',
+    'Новый клиент VPN: подписки, серверы VLESS/Reality и Trojan, тест пинга, режим TUN.',
+    'Ещё 5 обоев: Midnight, Sand, Forest, Violet, Ice.',
+    'Установщик: подтверждение мышью, исправлена инверсия мыши по вертикали, индикатор установки.',
+    'Настройки применяют тему сразу, без закрытия и повторного открытия.',
     'Обновления по интернету: musk-update и приложение «Обновления MuskOS».',
     'Улучшена загрузка драйверов и определение внешних USB-дисков в установщике.',
-    'libvpx включён в live-образ — браузер запускается без ручной установки пакетов.',
-    'Исправлены монтирования носителя и зависание установщика на первом этапе.',
 ]
 
 
@@ -240,6 +240,8 @@ def main():
     ap.add_argument('--remove', default=os.path.join(WORK, 'out', 'livedesk.remove'))
     ap.add_argument('--out', default=os.path.join(WORK, 'out', 'updates'))
     ap.add_argument('--version', default=VERSION)
+    ap.add_argument('--build', default='',
+                    help='short build id, defaults to out/build-id')
     ap.add_argument('--channel', default='stable')
     ap.add_argument('--min-version', default='0.5.0')
     ap.add_argument('--notes', default='')
@@ -279,8 +281,14 @@ def main():
         sha = hashlib.sha256(open(tar_path, 'rb').read()).hexdigest().upper()
         size = os.path.getsize(tar_path)
         notes = [n.strip() for n in args.notes.split('|') if n.strip()] or DEFAULT_NOTES
+        bid = args.build
+        if not bid:
+            bid_path = os.path.join(WORK, 'out', 'build-id')
+            if os.path.isfile(bid_path):
+                bid = open(bid_path, encoding='utf-8').read().strip().upper()
         manifest = {
             'version': args.version,
+            'build': bid or args.version,
             'codename': 'Renew',
             'channel': args.channel,
             'released': time.strftime('%Y-%m-%d'),

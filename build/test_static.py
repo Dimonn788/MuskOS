@@ -76,7 +76,8 @@ def main():
     for name, path in sorted(pr.REPLACE.items()):
         check(os.path.isfile(path), 'REPLACE source exists: %s' % path)
     for name, mode in sorted(pr.ADD.items()):
-        check(os.path.isfile(pr.u2(name[2:])), 'ADD source exists: %s' % name)
+        check(os.path.isfile(pr.EXTRA_SRC.get(name) or pr.u2(name[2:])),
+              'ADD source exists: %s' % name)
     for local, dest in pr.ADD_TREES:
         check(os.path.isdir(local), 'ADD_TREES source exists: %s' % local)
 
@@ -117,7 +118,8 @@ def main():
         if n in data and mode & 0o111:
             check(modes[n] & 0o111, 'ADD is executable: %s' % n)
         if n in data:
-            check(data[n] == open(pr.u2(name[2:]), 'rb').read(),
+            src = pr.EXTRA_SRC.get(name) or pr.u2(name[2:])
+            check(data[n] == open(src, 'rb').read(),
                   'ADD content patched: %s' % n)
 
     modules = [n for n in names if n.startswith('lib/modules/') and n.endswith('.ko')]
