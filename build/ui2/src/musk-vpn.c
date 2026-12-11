@@ -61,8 +61,24 @@ static int vpn_pid = 0;
 static int vpn_gen = 0;
 static char sub_url[1024];
 static char mode[8] = "tun";
+static char hwid[64];
+static char happ_ua[64] = "Happ/2.9.0";
+
+/* A "Happ" subscription is not a base64 list: the panel returns a JSON array
+ * of complete Xray configurations, one per server.  Keep the raw body and
+ * byte ranges into it, so switching servers does not copy half a megabyte. */
+typedef struct {
+    size_t off, len;
+    char name[192];
+} JsonItem;
+static char *sub_json = NULL;
+static JsonItem *jitems = NULL;
+static int njitems = 0, capjitems = 0;
+static int sub_is_json = 0;
 
 /* --------------------------------------------------------------- utility */
+
+static void clean_display_name(const char *in, char *out, size_t n);
 
 static void json_escape(const char *in, char *out, size_t n)
 {
@@ -219,9 +235,10 @@ static int parse_uri(const char *uri)
     if (!s->host[0] || s->port <= 0 || s->port > 65535) return 0;
 
     if (hash && hash[1]) {
-        char name[256];
+        char name[256], clean[256];
         url_decode(hash + 1, name, sizeof(name));
-        g_strlcpy(s->name, name, sizeof(s->name));
+        clean_display_name(name, clean, sizeof(clean));
+        g_strlcpy(s->name, clean, sizeof(s->name));
     }
     if (!s->name[0])
         g_snprintf(s->name, sizeof(s->name), "%s:%d", s->host, s->port);
@@ -262,18 +279,284 @@ static int parse_uri(const char *uri)
     return 1;
 }
 
+/* ------------------------------------------------ Happ JSON subscription */
+
+static void json_skip_ws(const char **pp)
+{
+    const char *p = *pp;
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+    *pp = p;
+}
+
+static const char *json_skip_string(const char *p)
+{
+    p++;                                   /* opening quote */
+    while (*p) {
+        if (*p == '\\' && p[1]) p += 2;
+        else if (*p == '"') return p + 1;
+        else p++;
+    }
+    return NULL;
+}
+
+static const char *json_skip_value(const char *p)
+{
+    json_skip_ws(&p);
+    if (*p == '"')
+        return json_skip_string(p);
+    if (*p == '{' || *p == '[') {
+        int depth = 0;
+        while (*p) {
+            if (*p == '"') {
+                p = json_skip_string(p);
+                if (!p) return NULL;
+                continue;
+            }
+            if (*p == '{' || *p == '[') depth++;
+            else if (*p == '}' || *p == ']') {
+                depth--;
+                if (depth == 0) return p + 1;
+            }
+            p++;
+        }
+        return NULL;
+    }
+    while (*p && *p != ',' && *p != ']' && *p != '}') p++;
+    return p;
+}
+
+static int utf8_decode(const char *p, unsigned *cp)
+{
+    unsigned char c = (unsigned char)p[0];
+    if (c < 0x80) { *cp = c; return 1; }
+    if ((c & 0xE0) == 0xC0 && (p[1] & 0xC0) == 0x80) {
+        *cp = ((unsigned)(c & 0x1F) << 6) | (unsigned char)p[1];
+        return 2;
+    }
+    if ((c & 0xF0) == 0xE0 && (p[1] & 0xC0) == 0x80 && (p[2] & 0xC0) == 0x80) {
+        *cp = ((unsigned)(c & 0x0F) << 12) |
+              ((unsigned)(unsigned char)p[1] << 6) | (unsigned char)p[2];
+        return 3;
+    }
+    if ((c & 0xF8) == 0xF0 && (p[1] & 0xC0) == 0x80 &&
+        (p[2] & 0xC0) == 0x80 && (p[3] & 0xC0) == 0x80) {
+        *cp = ((unsigned)(c & 0x07) << 18) |
+              ((unsigned)(unsigned char)p[1] << 12) |
+              ((unsigned)(unsigned char)p[2] << 6) | (unsigned char)p[3];
+        return 4;
+    }
+    *cp = 0xFFFD;
+    return 1;
+}
+
+/* The panel puts country flags in the remarks.  MuskOS ships DejaVu only,
+ * which has no emoji glyphs, so they would show up as empty boxes.  Drop the
+ * pictographs and keep the readable name. */
+static void clean_display_name(const char *in, char *out, size_t n)
+{
+    size_t j = 0;
+    for (const char *p = in; *p; ) {
+        unsigned cp = 0;
+        int len = utf8_decode(p, &cp);
+        int drop = (cp >= 0x1F000) || (cp >= 0x2600 && cp <= 0x27BF) ||
+                   cp == 0xFE0F || cp == 0xFE0E || cp == 0x200D || cp == 0x20E3;
+        if (!drop && j + (size_t)len < n) {
+            memcpy(out + j, p, (size_t)len);
+            j += (size_t)len;
+        }
+        p += len;
+    }
+    out[j] = 0;
+    /* trim and collapse repeated spaces left behind by the removed emoji */
+    char *s = out;
+    while (*s == ' ') s++;
+    if (s != out) memmove(out, s, strlen(s) + 1);
+    char *d = out;
+    for (char *q = out; *q; q++) {
+        if (*q == ' ' && d > out && d[-1] == ' ') continue;
+        *d++ = *q;
+    }
+    while (d > out && d[-1] == ' ') d--;
+    *d = 0;
+}
+
+static void json_put_utf8(char *out, size_t n, size_t *j, unsigned cp)
+{
+    if (cp < 0x80) {
+        if (*j + 1 < n) out[(*j)++] = (char)cp;
+    } else if (cp < 0x800) {
+        if (*j + 2 < n) {
+            out[(*j)++] = (char)(0xC0 | (cp >> 6));
+            out[(*j)++] = (char)(0x80 | (cp & 0x3F));
+        }
+    } else if (cp < 0x10000) {
+        if (*j + 3 < n) {
+            out[(*j)++] = (char)(0xE0 | (cp >> 12));
+            out[(*j)++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+            out[(*j)++] = (char)(0x80 | (cp & 0x3F));
+        }
+    } else {
+        if (*j + 4 < n) {
+            out[(*j)++] = (char)(0xF0 | (cp >> 18));
+            out[(*j)++] = (char)(0x80 | ((cp >> 12) & 0x3F));
+            out[(*j)++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+            out[(*j)++] = (char)(0x80 | (cp & 0x3F));
+        }
+    }
+}
+
+static void json_unescape(const char *p, const char *end, char *out, size_t n)
+{
+    size_t j = 0;
+    while (p < end && j + 5 < n) {
+        if (*p != '\\') { out[j++] = *p++; continue; }
+        p++;
+        if (p >= end) break;
+        switch (*p) {
+        case 'n': out[j++] = '\n'; p++; break;
+        case 'r': out[j++] = '\r'; p++; break;
+        case 't': out[j++] = '\t'; p++; break;
+        case '"': case '\\': case '/': out[j++] = *p++; break;
+        case 'u': {
+            unsigned cp = 0;
+            if (p + 4 >= end) { p++; break; }
+            for (int k = 1; k <= 4; k++) {
+                int c = (unsigned char)p[k];
+                cp <<= 4;
+                if (c >= '0' && c <= '9') cp |= (unsigned)(c - '0');
+                else if (c >= 'a' && c <= 'f') cp |= (unsigned)(c - 'a' + 10);
+                else if (c >= 'A' && c <= 'F') cp |= (unsigned)(c - 'A' + 10);
+            }
+            p += 5;
+            if (cp >= 0xD800 && cp <= 0xDBFF && p + 5 < end &&
+                p[0] == '\\' && p[1] == 'u') {
+                unsigned lo = 0;
+                for (int k = 2; k <= 5; k++) {
+                    int c = (unsigned char)p[k];
+                    lo <<= 4;
+                    if (c >= '0' && c <= '9') lo |= (unsigned)(c - '0');
+                    else if (c >= 'a' && c <= 'f') lo |= (unsigned)(c - 'a' + 10);
+                    else if (c >= 'A' && c <= 'F') lo |= (unsigned)(c - 'A' + 10);
+                }
+                if (lo >= 0xDC00 && lo <= 0xDFFF) {
+                    cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+                    p += 6;
+                }
+            }
+            json_put_utf8(out, n, &j, cp);
+            break;
+        }
+        default: out[j++] = *p++; break;
+        }
+    }
+    out[j] = 0;
+}
+
+static int json_find_string(const char *start, const char *end, const char *key,
+                            char *out, size_t n)
+{
+    size_t kl = strlen(key);
+    const char *q = memmem(start, (size_t)(end - start), key, kl);
+    if (!q || q >= end) return 0;
+    q += kl;
+    json_skip_ws(&q);
+    if (*q != ':') return 0;
+    q++;
+    json_skip_ws(&q);
+    if (*q != '"') return 0;
+    const char *s = q + 1, *e = s;
+    while (e < end) {
+        if (*e == '\\') e += 2;
+        else if (*e == '"') break;
+        else e++;
+    }
+    json_unescape(s, e, out, n);
+    return 1;
+}
+
+static void jitems_clear(void)
+{
+    njitems = 0;
+}
+
+static int parse_json_sub(const char *s)
+{
+    const char *p = s;
+    jitems_clear();
+    json_skip_ws(&p);
+    if (*p != '[') return 0;
+    p++;
+    for (;;) {
+        json_skip_ws(&p);
+        if (*p == ']' || !*p) break;
+        const char *st = p;
+        const char *en = json_skip_value(p);
+        if (!en) break;
+        if (njitems == capjitems) {
+            capjitems = capjitems ? capjitems * 2 : 16;
+            jitems = g_realloc(jitems, sizeof(*jitems) * (size_t)capjitems);
+        }
+        JsonItem *it = &jitems[njitems];
+        it->off = (size_t)(st - s);
+        it->len = (size_t)(en - st);
+        char nm[192] = "";
+        char raw[192] = "";
+        if (!json_find_string(st, en, "\"remarks\"", raw, sizeof(raw)))
+            g_snprintf(raw, sizeof(raw), "Сервер %d", njitems + 1);
+        clean_display_name(raw, nm, sizeof(nm));
+        if (!nm[0])
+            g_snprintf(nm, sizeof(nm), "Сервер %d", njitems + 1);
+        g_strlcpy(it->name, nm, sizeof(it->name));
+        njitems++;
+        p = en;
+        json_skip_ws(&p);
+        if (*p == ',') p++;
+    }
+    sub_is_json = njitems > 0;
+    nservers = njitems;
+    return njitems;
+}
+
+static const char *item_name(int i)
+{
+    if (sub_is_json)
+        return (i >= 0 && i < njitems) ? jitems[i].name : "";
+    return (i >= 0 && i < nservers) ? servers[i].name : "";
+}
+
 /* Parse the fetched subscription: plain text or a base64 blob. */
 static int parse_subscription(const char *body)
 {
     char *plain = NULL;
     const char *text = body;
 
-    if (!strstr(body, "://")) {
-        b64decode(body, &plain);
-        if (plain && strstr(plain, "://")) text = plain;
+    g_free(sub_json);
+    sub_json = NULL;
+    sub_is_json = 0;
+    servers_clear();
+    jitems_clear();
+
+    const char *t = body;
+    while (*t == ' ' || *t == '\t' || *t == '\r' || *t == '\n') t++;
+    if (*t == '[') {
+        sub_json = g_strdup(body);
+        return parse_json_sub(sub_json);
     }
 
-    servers_clear();
+    if (!strstr(body, "://")) {
+        b64decode(body, &plain);
+        if (plain) {
+            const char *q = plain;
+            while (*q == ' ' || *q == '\t' || *q == '\r' || *q == '\n') q++;
+            if (*q == '[') {
+                sub_json = g_strdup(plain);
+                g_free(plain);
+                return parse_json_sub(sub_json);
+            }
+            if (strstr(plain, "://")) text = plain;
+        }
+    }
+
     char *copy = g_strdup(text);
     char *save = NULL;
     for (char *line = strtok_r(copy, "\r\n", &save); line;
@@ -338,8 +621,10 @@ static void conf_save(void)
     if (!f) return;
     fprintf(f, "SUBSCRIPTION=%s\n", sub_url);
     fprintf(f, "MODE=%s\n", mode);
+    fprintf(f, "HWID=%s\n", hwid);
+    fprintf(f, "HAPP_UA=%s\n", happ_ua);
     if (selected >= 0 && selected < nservers)
-        fprintf(f, "SELECTED=%s\n", servers[selected].name);
+        fprintf(f, "SELECTED=%s\n", item_name(selected));
     fclose(f);
 }
 
@@ -356,8 +641,32 @@ static void conf_load(void)
             g_strlcpy(sub_url, line + 13, sizeof(sub_url));
         else if (!strncmp(line, "MODE=", 5))
             g_strlcpy(mode, line + 5, sizeof(mode));
+        else if (!strncmp(line, "HWID=", 5))
+            g_strlcpy(hwid, line + 5, sizeof(hwid));
+        else if (!strncmp(line, "HAPP_UA=", 8))
+            g_strlcpy(happ_ua, line + 8, sizeof(happ_ua));
     }
     g_free(data);
+    if (!happ_ua[0])
+        g_strlcpy(happ_ua, "Happ/2.9.0", sizeof(happ_ua));
+}
+
+static void ensure_hwid(void)
+{
+    if (hwid[0]) return;
+    static const char al[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    unsigned char b[24];
+    FILE *f = fopen("/dev/urandom", "rb");
+    if (f) {
+        if (fread(b, 1, sizeof(b), f) != sizeof(b))
+            memset(b, 0x5A, sizeof(b));
+        fclose(f);
+    } else {
+        for (size_t i = 0; i < sizeof(b); i++) b[i] = (unsigned char)(i * 37 + 11);
+    }
+    for (int i = 0; i < 24; i++) hwid[i] = al[b[i] % 62];
+    hwid[24] = 0;
 }
 
 static char *selected_name(void)
@@ -543,6 +852,64 @@ static char *build_config(const Server *s)
     return g_string_free(js, FALSE);
 }
 
+/* ------------------------------------------------- Happ JSON config tools */
+
+static char *json_selected_config(int idx)
+{
+    if (!sub_is_json || idx < 0 || idx >= njitems) return NULL;
+    return g_strndup(sub_json + jitems[idx].off, jitems[idx].len);
+}
+
+/* Add a TUN inbound to a config generated by the provider.  Keeping the
+ * provider's outbounds, routing and DNS rules is the whole point: that is
+ * exactly what the Happ client runs. */
+static char *json_add_tun(const char *cfg)
+{
+    static const char *tun =
+        "{\"tag\":\"tun-in\",\"protocol\":\"tun\",\"settings\":{"
+        "\"name\":\"xray0\",\"mtu\":1500,"
+        "\"gateway\":[\"10.66.0.1/16\"],"
+        "\"dns\":[\"1.1.1.1\"],"
+        "\"autoSystemRoutingTable\":[\"0.0.0.0/0\"]}}";
+    const char *p = strstr(cfg, "\"inbounds\"");
+    if (!p) return g_strdup(cfg);
+    const char *arr = strchr(p, '[');
+    if (!arr) return g_strdup(cfg);
+    const char *q = arr + 1;
+    json_skip_ws(&q);
+    GString *s = g_string_new_len(cfg, (gssize)(arr - cfg) + 1);
+    g_string_append(s, tun);
+    if (*q != ']') g_string_append_c(s, ',');
+    g_string_append(s, arr + 1);
+    return g_string_free(s, FALSE);
+}
+
+static void json_target(int idx, char *host, size_t hn, int *port)
+{
+    *host = 0;
+    *port = 443;
+    char *cfg = json_selected_config(idx);
+    if (!cfg) return;
+    const char *a = strstr(cfg, "\"address\"");
+    if (a) {
+        const char *c = strchr(a, ':');
+        const char *s = c ? strchr(c, '"') : NULL;
+        const char *e = s ? strchr(s + 1, '"') : NULL;
+        if (s && e && e > s + 1) {
+            size_t l = (size_t)(e - s - 1);
+            if (l >= hn) l = hn - 1;
+            memcpy(host, s + 1, l);
+            host[l] = 0;
+        }
+        const char *pp = strstr(a, "\"port\"");
+        if (pp) {
+            const char *cc = strchr(pp, ':');
+            if (cc) *port = atoi(cc + 1);
+        }
+    }
+    g_free(cfg);
+}
+
 /* ---------------------------------------------------------------- VPN state */
 
 static gboolean check_started(gpointer data)
@@ -612,10 +979,20 @@ static void stop_vpn(void)
 static int start_vpn(void)
 {
     if (selected < 0 || selected >= nservers) return 0;
-    const Server *s = &servers[selected];
 
     g_mkdir_with_parents(RUN_DIR, 0755);
-    char *cfg = build_config(s);
+    char *cfg;
+    if (sub_is_json) {
+        cfg = json_selected_config(selected);
+        if (!cfg) return 0;
+        if (!strcmp(mode, "tun")) {
+            char *with_tun = json_add_tun(cfg);
+            g_free(cfg);
+            cfg = with_tun;
+        }
+    } else {
+        cfg = build_config(&servers[selected]);
+    }
 
     /* Validate before touching the network: a bad link must not take the
      * whole UI down or leave routes behind. */
@@ -706,6 +1083,22 @@ static void update_selected_panel(void)
         gtk_widget_set_sensitive(power_btn, FALSE);
         return;
     }
+    if (sub_is_json) {
+        char host[160];
+        int port = 443;
+        gtk_label_set_text(GTK_LABEL(sel_name), item_name(selected));
+        json_target(selected, host, sizeof(host), &port);
+        char sub[512];
+        if (host[0])
+            g_snprintf(sub, sizeof(sub), "Happ · Xray · %s:%d", host, port);
+        else
+            g_snprintf(sub, sizeof(sub), "Happ · Xray · готовый профиль");
+        gtk_label_set_text(GTK_LABEL(sel_sub), sub);
+        gtk_widget_set_sensitive(power_btn, TRUE);
+        conf_save();
+        return;
+    }
+
     const Server *s = &servers[selected];
     gtk_label_set_text(GTK_LABEL(sel_name), s->name);
     char sub[512];
@@ -730,12 +1123,28 @@ static void on_row_selected(GtkListBox *box, GtkListBoxRow *row, gpointer data)
 
 static GtkWidget *make_row(int idx)
 {
-    const Server *s = &servers[idx];
+    const char *nm = item_name(idx);
+    char desc[256];
+    if (sub_is_json) {
+        char host[160];
+        int port = 443;
+        json_target(idx, host, sizeof(host), &port);
+        if (host[0])
+            g_snprintf(desc, sizeof(desc), "HAPP · XRAY · %s:%d", host, port);
+        else
+            g_snprintf(desc, sizeof(desc), "HAPP · XRAY");
+    } else {
+        g_strlcpy(desc, server_subtitle(&servers[idx]), sizeof(desc));
+    }
+
     GtkWidget *row = gtk_list_box_row_new();
     GtkWidget *h = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
     GtkWidget *av = gtk_label_new(NULL);
     char letter[8];
-    g_snprintf(letter, sizeof(letter), "%c", s->name[0] ? s->name[0] : '?');
+    if (sub_is_json)
+        g_strlcpy(letter, "H", sizeof(letter));
+    else
+        g_snprintf(letter, sizeof(letter), "%c", nm[0] ? nm[0] : '?');
     char *mk = g_markup_printf_escaped(
         "<span size='large' weight='bold' foreground='#0B0E13'>%s</span>", letter);
     gtk_label_set_markup(GTK_LABEL(av), mk);
@@ -744,11 +1153,11 @@ static GtkWidget *make_row(int idx)
     gtk_widget_set_valign(av, GTK_ALIGN_CENTER);
 
     GtkWidget *v = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
-    GtkWidget *n = gtk_label_new(s->name);
+    GtkWidget *n = gtk_label_new(nm);
     gtk_label_set_xalign(GTK_LABEL(n), 0.0f);
     gtk_label_set_ellipsize(GTK_LABEL(n), PANGO_ELLIPSIZE_END);
     gtk_widget_set_name(n, "row-title");
-    GtkWidget *sub = gtk_label_new(server_subtitle(s));
+    GtkWidget *sub = gtk_label_new(desc);
     gtk_label_set_xalign(GTK_LABEL(sub), 0.0f);
     gtk_widget_set_name(sub, "row-sub");
     gtk_box_pack_start(GTK_BOX(v), n, FALSE, FALSE, 0);
@@ -759,11 +1168,24 @@ static GtkWidget *make_row(int idx)
     gtk_container_set_border_width(GTK_CONTAINER(h), 10);
     gtk_container_add(GTK_CONTAINER(row), h);
 
-    char *tip = g_strdup_printf("%s:%d", s->host, s->port);
+    char *tip = g_strdup_printf("%s", nm);
     gtk_widget_set_tooltip_text(row, tip);
     g_free(tip);
     g_object_set_data(G_OBJECT(row), "srv", GINT_TO_POINTER(idx));
     return row;
+}
+
+static void item_hay(int i, char *out, size_t n)
+{
+    if (sub_is_json) {
+        char host[160];
+        int port = 443;
+        json_target(i, host, sizeof(host), &port);
+        g_snprintf(out, n, "%s %s happ xray", item_name(i), host);
+    } else {
+        g_snprintf(out, n, "%s %s %s", servers[i].name, servers[i].host,
+                   servers[i].proto);
+    }
 }
 
 static void rebuild_list(void)
@@ -781,8 +1203,7 @@ static void rebuild_list(void)
     int shown = 0, first = -1;
     for (int i = 0; i < nservers; i++) {
         char hay[512];
-        g_snprintf(hay, sizeof(hay), "%s %s %s", servers[i].name,
-                   servers[i].host, servers[i].proto);
+        item_hay(i, hay, sizeof(hay));
         for (char *p = hay; *p; p++) *p = (char)tolower((unsigned char)*p);
         if (needle[0] && !strstr(hay, needle)) continue;
         gtk_list_box_insert(GTK_LIST_BOX(list), make_row(i), -1);
@@ -807,8 +1228,7 @@ static void rebuild_list(void)
         for (int i = 0; i < nservers; i++) {
             if (i == selected) break;
             char hay[512];
-            g_snprintf(hay, sizeof(hay), "%s %s %s", servers[i].name,
-                       servers[i].host, servers[i].proto);
+            item_hay(i, hay, sizeof(hay));
             for (char *p = hay; *p; p++) *p = (char)tolower((unsigned char)*p);
             if (!needle[0] || strstr(hay, needle)) pos++;
         }
@@ -838,7 +1258,7 @@ static gboolean sub_fetched(gpointer data)
         selected = 0;
         if (prev) {
             for (int i = 0; i < nservers; i++)
-                if (!strcmp(servers[i].name, prev)) { selected = i; break; }
+                if (!strcmp(item_name(i), prev)) { selected = i; break; }
             g_free(prev);
         }
         rebuild_list();
@@ -864,10 +1284,16 @@ static gpointer sub_thread(gpointer data)
     if (fd >= 0) {
         close(fd);
         unlink(tmpl);
-        char cmd[2048];
+        char cmd[3072];
         g_snprintf(cmd, sizeof(cmd),
-                   "wget -q -T 30 -U 'MuskOS-VPN/1.0' -O '%s' '%s'",
-                   tmpl, job->url);
+                   "wget -q -T 30 -O '%s' "
+                   "--header='User-Agent: %s' "
+                   "--header='x-hwid: %s' "
+                   "--header='x-device-os: Windows' "
+                   "--header='x-ver-os: 10.0' "
+                   "--header='x-device-model: MuskOS' "
+                   "--header='Accept: */*' '%s'",
+                   tmpl, happ_ua, hwid, job->url);
         gchar *argv[] = { (gchar *)"/bin/sh", (gchar *)"-c", cmd, NULL };
         gint rc = 0;
         g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL,
@@ -943,8 +1369,12 @@ static void on_ping(GtkButton *b, gpointer data)
     if (selected < 0 || selected >= nservers) return;
     if (ping_timeout) { g_source_remove(ping_timeout); ping_timeout = 0; }
     PingJob *job = g_new0(PingJob, 1);
-    g_strlcpy(job->host, servers[selected].host, sizeof(job->host));
-    job->port = servers[selected].port;
+    if (sub_is_json) {
+        json_target(selected, job->host, sizeof(job->host), &job->port);
+    } else {
+        g_strlcpy(job->host, servers[selected].host, sizeof(job->host));
+        job->port = servers[selected].port;
+    }
     job->idx = selected;
     if (ping_lbl) gtk_label_set_text(GTK_LABEL(ping_lbl), "Проверка…");
     if (spinner) gtk_spinner_start(GTK_SPINNER(spinner));
@@ -1158,6 +1588,28 @@ static GtkWidget *build_ui(void)
 
 int main(int argc, char **argv)
 {
+    if (argc >= 3 && (!strcmp(argv[1], "--list") || !strcmp(argv[1], "--dump-json"))) {
+        char *body = NULL;
+        if (!g_file_get_contents(argv[2], &body, NULL, NULL)) {
+            fprintf(stderr, "musk-vpn: cannot read %s\n", argv[2]);
+            return 1;
+        }
+        int n = parse_subscription(body);
+        g_free(body);
+        if (!strcmp(argv[1], "--list")) {
+            for (int i = 0; i < n; i++)
+                printf("%d\t%s\n", i, item_name(i));
+            return n > 0 ? 0 : 1;
+        }
+        int idx = argc >= 4 ? atoi(argv[3]) : 0;
+        char *cfg = json_selected_config(idx);
+        if (!cfg) return 1;
+        char *with_tun = json_add_tun(cfg);
+        fputs(with_tun, stdout);
+        g_free(with_tun);
+        g_free(cfg);
+        return 0;
+    }
     if (argc >= 3 && !strcmp(argv[1], "--dump")) {
         if (!parse_uri(argv[2]) || nservers < 1) {
             fprintf(stderr, "musk-vpn: cannot parse the link\n");
@@ -1172,6 +1624,8 @@ int main(int argc, char **argv)
     install_css();
 
     conf_load();
+    ensure_hwid();
+    conf_save();
     dns_restore();
     char *cache = cache_load();
     if (cache) {
@@ -1196,7 +1650,7 @@ int main(int argc, char **argv)
         selected = 0;
         if (prev) {
             for (int i = 0; i < nservers; i++)
-                if (!strcmp(servers[i].name, prev)) { selected = i; break; }
+                if (!strcmp(item_name(i), prev)) { selected = i; break; }
             g_free(prev);
         }
     }

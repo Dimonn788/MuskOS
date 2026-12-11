@@ -54,6 +54,8 @@ ADD = {
     './usr/bin/musk-installer': 0o755,
     './usr/bin/musk-vpn': 0o755,
     './usr/libexec/muskos/xray': 0o755,
+    './usr/libexec/muskos/geosite.dat': 0o644,
+    './usr/libexec/muskos/geoip.dat': 0o644,
     './usr/bin/musk-gpu': 0o755,
     './usr/bin/musk-superkey': 0o755,
     './etc/muskos/panel.conf': 0o644,
@@ -105,6 +107,8 @@ ADD_TREES = [
 # files that live outside build/ui2 (large third-party binaries)
 EXTRA_SRC = {
     './usr/libexec/muskos/xray': os.path.join(HERE, 'vpn', 'xray'),
+    './usr/libexec/muskos/geosite.dat': os.path.join(HERE, 'vpn', 'geosite.dat'),
+    './usr/libexec/muskos/geoip.dat': os.path.join(HERE, 'vpn', 'geoip.dat'),
 }
 
 
