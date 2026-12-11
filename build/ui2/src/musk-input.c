@@ -151,9 +151,7 @@ int input_init(int screen_w, int screen_h)
         for (int i = 0; i < 64 && ndevs < MAX_DEV; i++) {
             char path[64];
             snprintf(path, sizeof(path), "/dev/input/event%d", i);
-            if (open_evdev(path) != 0) {
-                if (i > 3) break;   /* no more devices after a few empty slots */
-            }
+            open_evdev(path);
         }
         if (!have_mouse)
             legacy_fd = open("/dev/input/mice", O_RDONLY | O_NONBLOCK);
