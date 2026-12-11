@@ -585,9 +585,6 @@ cat > "$CFG/openbox/menu.xml" <<EOF
      <item label="Настройки">
       <action name="Execute"><command>musk-settings</command></action>
     </item>
-    <item label="Обновления">
-      <action name="Execute"><command>musk-update-gui</command></action>
-    </item>
     <item label="Календарь">
       <action name="Execute"><command>musk-calendar</command></action>
     </item>

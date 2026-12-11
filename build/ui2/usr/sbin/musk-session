@@ -5,6 +5,7 @@
 #   no X11               -> legacy framebuffer desktop (muskdesk-legacy)
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export HOME=${HOME:-/root} LANG=C.UTF-8
+[ -r /etc/timezone ] && { TZ=$(sed -n '1p' /etc/timezone); export TZ; }
 # Russian interface once the GTK translations are installed (gtk+3.0-lang).
 if [ -f /usr/share/locale/ru/LC_MESSAGES/gtk30.mo ]; then
   export LANG=ru_RU.UTF-8

@@ -246,7 +246,7 @@ def main():
     actual_size = os.path.getsize(iso_path)
     actual_hash = hashlib.sha256(open(iso_path, 'rb').read()).hexdigest().upper()
     readme = None
-    rdir = os.path.join(os.path.dirname(WORK), 'muskos-0.5.5renew')
+    rdir = os.path.join(os.path.dirname(WORK), 'muskos-%s' % version)
     for name in ('README.md', 'readme.txt'):
         p = os.path.join(rdir, name)
         if os.path.isfile(p):

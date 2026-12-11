@@ -7,6 +7,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#include <unistd.h>
 #include <sys/utsname.h>
 
 #define CONF_PATH "/etc/muskos/theme.conf"
@@ -811,6 +813,70 @@ static void on_host_apply(GtkButton *b, gpointer data)
     gtk_label_set_text(GTK_LABEL(status_label), "Имя компьютера изменено");
 }
 
+static void fill_timezones(GtkComboBoxText *cb)
+{
+    FILE *f = fopen("/usr/share/muskos/timezones.txt", "r");
+    char line[128];
+    char current[128] = "Europe/Moscow";
+    int n = 0;
+    if (f) {
+        while (fgets(line, sizeof(line), f)) {
+            size_t l = strlen(line);
+            while (l && (line[l - 1] == '\n' || line[l - 1] == '\r' ||
+                         line[l - 1] == ' ')) line[--l] = 0;
+            if (!line[0] || line[0] == '#') continue;
+            gtk_combo_box_text_append(cb, line, line);
+            n++;
+        }
+        fclose(f);
+    }
+    if (!n) {
+        static const char *fallback[] = {
+            "Europe/Moscow", "Europe/London", "Europe/Berlin", "Europe/Paris",
+            "Asia/Almaty", "Asia/Tbilisi", "Asia/Yerevan", "Asia/Dubai",
+            "Asia/Tokyo", "America/New_York", "America/Los_Angeles", "UTC"
+        };
+        for (guint i = 0; i < G_N_ELEMENTS(fallback); i++)
+            gtk_combo_box_text_append(cb, fallback[i], fallback[i]);
+    }
+    {
+        char *data = NULL;
+        if (g_file_get_contents("/etc/timezone", &data, NULL, NULL)) {
+            g_strchomp(data);
+            if (*data)
+                g_strlcpy(current, data, sizeof(current));
+            g_free(data);
+        }
+    }
+    gtk_combo_box_set_active_id(GTK_COMBO_BOX(cb), current);
+    if (gtk_combo_box_get_active(GTK_COMBO_BOX(cb)) < 0)
+        gtk_combo_box_set_active(GTK_COMBO_BOX(cb), 0);
+}
+
+static void on_tz_apply(GtkButton *b, gpointer data)
+{
+    GtkWidget *cb = GTK_WIDGET(data);
+    const char *tz = gtk_combo_box_get_active_id(GTK_COMBO_BOX(cb));
+    char path[512];
+    FILE *f;
+    (void)b;
+    if (!tz || !*tz)
+        return;
+    f = fopen("/etc/timezone", "w");
+    if (f) {
+        fprintf(f, "%s\n", tz);
+        fclose(f);
+    }
+    g_snprintf(path, sizeof(path), "/usr/share/zoneinfo/%s", tz);
+    if (g_file_test(path, G_FILE_TEST_EXISTS)) {
+        unlink("/etc/localtime");
+        symlink(path, "/etc/localtime");
+    }
+    setenv("TZ", tz, 1);
+    tzset();
+    gtk_label_set_text(GTK_LABEL(status_label), "Часовой пояс изменён");
+}
+
 static void theme_reload(void);
 static void accent_reload(void);
 
@@ -861,6 +927,19 @@ static GtkWidget *page_system(void)
         gtk_box_pack_start(GTK_BOX(box), row("Имя компьютера", h), FALSE, FALSE, 0);
     }
     g_signal_connect(apply, "clicked", G_CALLBACK(on_host_apply), NULL);
+
+    gtk_box_pack_start(GTK_BOX(box), section_label("Часовой пояс"), FALSE, FALSE, 0);
+    {
+        GtkWidget *h = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+        GtkWidget *cb = gtk_combo_box_text_new();
+        GtkWidget *apply_tz = gtk_button_new_with_label("Применить");
+        fill_timezones(GTK_COMBO_BOX_TEXT(cb));
+        gtk_widget_set_hexpand(cb, TRUE);
+        gtk_box_pack_start(GTK_BOX(h), cb, TRUE, TRUE, 0);
+        gtk_box_pack_start(GTK_BOX(h), apply_tz, FALSE, FALSE, 0);
+        g_signal_connect(apply_tz, "clicked", G_CALLBACK(on_tz_apply), cb);
+        gtk_box_pack_start(GTK_BOX(box), row("Город/регион", h), FALSE, FALSE, 0);
+    }
 
     gtk_box_pack_start(GTK_BOX(box), section_label("Питание"), FALSE, FALSE, 0);
     {

@@ -1014,7 +1014,7 @@ int main(int argc, char **argv)
     gtk_box_pack_start(GTK_BOX(head), logo, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(head), titles, TRUE, TRUE, 0);
     {
-        GtkWidget *ver = gtk_label_new("0.5.5");
+        GtkWidget *ver = gtk_label_new("0.5.6");
         gtk_style_context_add_class(gtk_widget_get_style_context(ver), "musk-version");
         gtk_widget_set_valign(ver, GTK_ALIGN_CENTER);
         gtk_box_pack_end(GTK_BOX(head), ver, FALSE, FALSE, 0);
@@ -1087,10 +1087,6 @@ int main(int argc, char **argv)
     gtk_box_pack_start(GTK_BOX(bar),
                        power_button("preferences-system-symbolic", "Настройки",
                                     "musk-settings", NULL),
-                       FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(bar),
-                       power_button("system-software-update", "Обновления",
-                                    "musk-update-gui", NULL),
                        FALSE, FALSE, 0);
     spacer = gtk_label_new("");
     gtk_widget_set_hexpand(spacer, TRUE);

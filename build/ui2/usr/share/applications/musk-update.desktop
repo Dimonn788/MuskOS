@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Обновления MuskOS
-Comment=Проверить и установить обновления системы
-Exec=musk-update-gui
-Icon=/usr/share/muskos/icons/installer-gold.png
-Terminal=false
-Categories=System;Settings;
-Keywords=update;обновление;обновления;

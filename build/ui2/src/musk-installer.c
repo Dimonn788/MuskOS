@@ -32,6 +32,7 @@ static GtkWidget *disk_combo;
 static GtkWidget *host_entry;
 static GtkWidget *edition_combo;
 static GtkWidget *ai_combo;
+static GtkWidget *tz_combo;
 static GtkWidget *confirm_label;
 static GtkWidget *confirm_entry;
 static GtkWidget *log_view;
@@ -503,6 +504,8 @@ static void start_install(void)
     argv[n++] = (gchar *)selected_edition();
     argv[n++] = (gchar *)"--ai";
     argv[n++] = (gchar *)selected_ai();
+    argv[n++] = (gchar *)"--timezone";
+    argv[n++] = (gchar *)gtk_combo_box_get_active_id(GTK_COMBO_BOX(tz_combo));
     argv[n++] = (gchar *)"--confirm-hostname";
     argv[n++] = (gchar *)gtk_entry_get_text(GTK_ENTRY(confirm_entry));
     argv[n++] = (gchar *)"--yes";
@@ -654,6 +657,36 @@ static GtkWidget *head_row(const char *title, const char *sub)
     return h;
 }
 
+static void fill_timezones(GtkComboBoxText *cb)
+{
+    FILE *f = fopen("/usr/share/muskos/timezones.txt", "r");
+    char line[128];
+    int n = 0;
+    if (f) {
+        while (fgets(line, sizeof(line), f)) {
+            size_t l = strlen(line);
+            while (l && (line[l - 1] == '\n' || line[l - 1] == '\r' ||
+                         line[l - 1] == ' ')) line[--l] = 0;
+            if (!line[0] || line[0] == '#') continue;
+            gtk_combo_box_text_append(cb, line, line);
+            n++;
+        }
+        fclose(f);
+    }
+    if (!n) {
+        static const char *fallback[] = {
+            "Europe/Moscow", "Europe/London", "Europe/Berlin", "Europe/Paris",
+            "Asia/Almaty", "Asia/Tbilisi", "Asia/Yerevan", "Asia/Dubai",
+            "Asia/Tokyo", "America/New_York", "America/Los_Angeles", "UTC"
+        };
+        for (guint i = 0; i < G_N_ELEMENTS(fallback); i++)
+            gtk_combo_box_text_append(cb, fallback[i], fallback[i]);
+    }
+    gtk_combo_box_set_active_id(GTK_COMBO_BOX(cb), "Europe/Moscow");
+    if (gtk_combo_box_get_active(GTK_COMBO_BOX(cb)) < 0)
+        gtk_combo_box_set_active(GTK_COMBO_BOX(cb), 0);
+}
+
 static GtkWidget *page_options(void)
 {
     GtkWidget *v = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
@@ -731,6 +764,14 @@ static GtkWidget *page_options(void)
     gtk_combo_box_set_active_id(GTK_COMBO_BOX(ai_combo), "cloud");
     gtk_widget_set_hexpand(ai_combo, TRUE);
     gtk_grid_attach(GTK_GRID(grid), ai_combo, 1, 3, 1, 1);
+
+    l = gtk_label_new("Часовой пояс");
+    gtk_widget_set_halign(l, GTK_ALIGN_START);
+    gtk_grid_attach(GTK_GRID(grid), l, 0, 4, 1, 1);
+    tz_combo = gtk_combo_box_text_new();
+    fill_timezones(GTK_COMBO_BOX_TEXT(tz_combo));
+    gtk_widget_set_hexpand(tz_combo, TRUE);
+    gtk_grid_attach(GTK_GRID(grid), tz_combo, 1, 4, 1, 1);
 
     {
         GtkWidget *card = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
@@ -861,7 +902,7 @@ int main(int argc, char **argv)
     {
         GtkWidget *brand = gtk_label_new(NULL);
         gtk_label_set_markup(GTK_LABEL(brand),
-            "<span foreground='#D9AE63' size='small' weight='bold'>0.5.5 · RENEW</span>");
+            "<span foreground='#D9AE63' size='small' weight='bold'>0.5.6 · RENEW</span>");
         gtk_widget_set_valign(brand, GTK_ALIGN_CENTER);
         gtk_box_pack_end(GTK_BOX(head), brand, FALSE, FALSE, 0);
     }

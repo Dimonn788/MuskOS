@@ -323,8 +323,13 @@ cmd_install() {
   fi
 
   if [ -f "$STAGE/post-install.sh" ]; then
-    say "Завершение установки…"
-    if ! sh "$STAGE/post-install.sh" >>"$LOG" 2>&1; then
+    say "Установка браузера и драйверов (может занять несколько минут)…"
+    mkdir -p /var/log 2>/dev/null
+    sh "$STAGE/post-install.sh" >"$STAGE/post.log" 2>&1
+    PRC=$?
+    cat "$STAGE/post.log" 2>/dev/null
+    cat "$STAGE/post.log" >>"$LOG" 2>/dev/null
+    if [ "$PRC" -ne 0 ]; then
       restore
       die "post-install.sh завершился с ошибкой (журнал: $LOG)"
     fi

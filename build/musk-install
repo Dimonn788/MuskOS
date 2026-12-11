@@ -5,7 +5,7 @@
 #   musk-install --media /media/cdrom  use an already mounted install media
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
-DISK=""; AI=""; HOSTN=""; YES=0; REBOOT=0; MEDIA=""; ED=""; CONF_HOST=""
+DISK=""; AI=""; HOSTN=""; YES=0; REBOOT=0; MEDIA=""; ED=""; CONF_HOST=""; TZ="Europe/Moscow"
 while [ $# -gt 0 ]; do
   case "$1" in
     --disk) DISK=$2; shift 2;;
@@ -14,6 +14,7 @@ while [ $# -gt 0 ]; do
     --confirm-hostname) CONF_HOST=$2; shift 2;;
     --media) MEDIA=$2; shift 2;;
     --edition) ED=$2; shift 2;;
+    --timezone) TZ=$2; shift 2;;
     --yes) YES=1; shift;;
     --reboot) REBOOT=1; shift;;
     -h|--help) sed -n '2,4p' "$0"; exit 0;;
@@ -329,6 +330,10 @@ VERSION="$VER"
 INSTALLED_ON="$(date)"
 DISK=$DISK
 CONF
+printf '%s\n' "$TZ" > /mnt/target/etc/timezone
+mkdir -p /mnt/target/etc
+[ -e "/usr/share/zoneinfo/$TZ" ] && ln -sf "/usr/share/zoneinfo/$TZ" /mnt/target/etc/localtime
+[ -e /mnt/target/etc/localtime ] || ln -sf /usr/share/zoneinfo/UTC /mnt/target/etc/localtime
 if [ -r "$MEDIA/build-id" ]; then
   tr -d ' \t\r\n' < "$MEDIA/build-id" > /mnt/target/etc/muskos/build 2>/dev/null
 fi

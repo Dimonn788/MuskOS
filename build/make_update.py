@@ -33,24 +33,24 @@ WORK = os.path.dirname(HERE)
 VERSION = open(os.path.join(HERE, 'VERSION'), encoding='utf-8').read().strip()
 
 POST_INSTALL = r'''#!/bin/sh
-# One-time desktop runtime setup for 0.5.5: PipeWire (browser sound) and Mesa
-# (3D / WebGL / VA-API).  Runs in the background after the files are installed,
-# so a slow download never blocks the updater.  Safe to run on every update.
+# Desktop runtime for 0.5.6: Chromium (H.264/AAC), PipeWire (browser sound) and
+# Mesa (AMD 3D / VA-API).  Runs synchronously so the user sees the progress and
+# a reboot cannot interrupt a package database update.
 command -v apk >/dev/null 2>&1 || exit 0
 mkdir -p /var/log /var/lib/muskos 2>/dev/null
-(
-    sleep 5
-    apk update
-    for p in pipewire pipewire-pulse wireplumber dbus \
-             mesa mesa-dri-gallium mesa-egl mesa-gbm mesa-gl mesa-gles \
-             mesa-va-gallium libva libva-utils mesa-utils chromium \
-             xf86-video-amdgpu linux-firmware-amdgpu; do
-        apk add --no-progress "$p"
-    done
-    [ -f /usr/share/applications/chromium.desktop ] && \
-        sed -i 's|^Exec=.*|Exec=musk-browser %U|' \
-            /usr/share/applications/chromium.desktop 2>/dev/null
-) >>/var/log/musk-media-setup.log 2>&1 &
+echo "Установка браузера, звука и 3D-драйверов (может занять несколько минут)…"
+apk update || echo "нет доступа к репозиторию Alpine — проверьте интернет"
+for p in pipewire pipewire-pulse wireplumber dbus \
+         mesa mesa-dri-gallium mesa-egl mesa-gbm mesa-gl mesa-gles \
+         mesa-va-gallium libva libva-utils mesa-utils chromium \
+         xf86-video-amdgpu linux-firmware-amdgpu; do
+    echo "  → $p"
+    apk add --no-progress "$p" || echo "  ! $p не установлен"
+done
+[ -f /usr/share/applications/chromium.desktop ] && \
+    sed -i 's|^Exec=.*|Exec=musk-browser %U|' \
+        /usr/share/applications/chromium.desktop 2>/dev/null
+echo "Готово."
 exit 0
 '''
 
@@ -110,10 +110,13 @@ def scan_effective(base_path, delta_path, remove_path):
                 removed.add(n)
 
     skip = {'lib/apk/db/installed'}
+    keep_prefix = ('lib/modules/', 'lib/firmware/')
     with tarfile.open(base_path, 'r:gz') as tf:
         for m in tf:
             n = norm(m.name)
-            if not n or n in removed or n in skip or n.startswith(('src/', 'src')):
+            if not n or n in skip or n.startswith(('src/', 'src')):
+                continue
+            if n in removed and not n.startswith(keep_prefix):
                 continue
             if m.isdir():
                 meta[n] = ('d', m.mode, 0, '')

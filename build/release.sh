@@ -25,8 +25,8 @@ cp -f out/updates/manifest.json out/updates/stable.json \
 ISO="out/muskos-$V.iso"
 BID=$(cat out/build-id 2>/dev/null | tr -d ' \r\n')
 [ -n "$BID" ] || BID=$(date +%H%M)
-ISO_NAME="0.5.5.$BID.iso"
-TAG=${MUSKOS_TAG:-v0.5.5renew}
+ISO_NAME="$V.$BID.iso"
+TAG=${MUSKOS_TAG:-v$V}
 ISO_HASH=$(sha256sum "$ISO" | awk '{ print toupper($1) }')
 ISO_SIZE=$(wc -c <"$ISO" | tr -d ' ')
 sed -i "s/isoSha256: '[0-9A-Fa-f]*'/isoSha256: '$ISO_HASH'/" site/src/config.ts

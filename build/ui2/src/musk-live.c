@@ -32,7 +32,7 @@
 #endif
 
 /* ------------------------------------------------------------- colours
- * "Aurum" - the MuskOS 0.5.5 design language: near-black ink, graphite
+ * "Aurum" - the MuskOS 0.5.6 design language: near-black ink, graphite
  * surfaces and a warm champagne accent.  Kept as plain 0xRRGGBB values so
  * the whole UI is drawn by the small software renderer below. */
 #define C_TEXT    0xF5F7FA
@@ -67,6 +67,7 @@ enum {
     A_REFRESH,
     A_HOST,
     A_CONF,
+    A_TZ,
     A_CONFOK,
     A_MODAL_YES = 20,
     A_MODAL_NO,
@@ -117,6 +118,7 @@ static int nhits = 0;
 static Disk disks[MAX_DISKS];
 static int ndisks = 0, disk_sel = -1;
 static char hostname[64] = "muskos";
+static char tz_zone[64] = "Europe/Moscow";
 static char conf_host[64];
 static int conf_check = 0;            /* mouse confirmation of the data wipe */
 static int ed_sel = 0;                /* 0 standard, 1 white, 2 stream, 3 console */
@@ -367,7 +369,7 @@ static void rail(int step, int allow_power)
 
     icon_logo(gfx_x(44), gfx_y(52), gfx_u(26), C_ACCENT);
     text(fp(21), gfx_x(72), gfx_y(60), C_TEXT, "MuskOS");
-    text(fp(9), gfx_x(73), gfx_y(78), C_ACCENT, "RENEW / 0.5.5");
+    text(fp(9), gfx_x(73), gfx_y(78), C_ACCENT, "RENEW / 0.5.6");
     hline(gfx_x(32), gfx_y(108), gfx_u(228), C_BORDER);
 
     text(fp(9), gfx_x(32), gfx_y(140), C_MUTED, "УСТАНОВКА");
@@ -525,6 +527,23 @@ static void draw_options(void)
     text(fp(11), fx + fw + gfx_u(16), fy + fh / 2 + gfx_u(4), C_MUTED,
          "латиница, цифры и дефис");
     hit_add(fx, fy, fw, fh, A_HOST, 1);
+
+    /* --- timezone */
+    int tx = fx + fw + gfx_u(18), tw = gfx_u(430);
+    text(fp(10), tx, gfx_y(186), C_MUTED, "ЧАСОВОЙ ПОЯС");
+    int thov = inside(tx, fy, tw, fh);
+    int tfoc = is_focused(A_TZ);
+    if (tfoc) focus_ring(tx, fy, tw, fh, gfx_u(9));
+    panel(tx, fy, tw, fh, gfx_u(9), 0x0D1117,
+          tfoc ? C_ACCENT : (thov ? C_BORDER2 : C_BORDER));
+    text(fp(15), tx + gfx_u(16), fy + fh / 2 + gfx_u(6), C_TEXT, tz_zone);
+    if (tfoc) {
+        int cw2 = text_w(fp(15), tz_zone);
+        int blink = (int)(now_ms() / 530 % 2);
+        if (blink) fill(tx + gfx_u(16) + cw2 + gfx_u(1), fy + gfx_u(11),
+                        gfx_u(2), fh - gfx_u(22), C_ACCENT2);
+    }
+    hit_add(tx, fy, tw, fh, A_TZ, 1);
 
     /* --- edition */
     text(fp(10), gfx_x(CONTENT_X), gfx_y(268), C_MUTED, "РЕДАКЦИЯ");
@@ -862,6 +881,7 @@ static void start_install(void)
               "--hostname", hostname,
               "--edition", ED_NAME[ed_sel],
               "--ai", AI_NAME[ai_sel],
+              "--timezone", tz_zone,
               "--confirm-hostname", hostname,
               "--yes", (char *)NULL);
         _exit(127);
@@ -1070,7 +1090,7 @@ static void draw_done(void)
     button(x, y, bw1, bh, "Перезагрузить", 1, A_REBOOT_NOW);
     button(x + bw1 + gap, y, bw2, bh, "Выключить", 3, A_POWEROFF);
 
-    text_c(fp(9), cx, gfx_y(640), C_MUTED, "MUSKOS / RENEW / 0.5.5");
+    text_c(fp(9), cx, gfx_y(640), C_MUTED, "MUSKOS / RENEW / 0.5.6");
 }
 
 static void draw_error(void)
@@ -1176,6 +1196,10 @@ static void do_action(int id)
     switch (id) {
     case A_CONF:
         focus_id = A_CONF;
+        dirty = 1;
+        break;
+    case A_TZ:
+        focus_id = A_TZ;
         dirty = 1;
         break;
     case A_CONFOK:
@@ -1300,6 +1324,25 @@ static void on_key(int code, int value)
                 dirty = 1;
             }
         }
+        return;
+    }
+    if (screen == SCR_OPT && focus_id == A_TZ) {
+        if (code == KEY_BACKSPACE) {
+            size_t l = strlen(tz_zone);
+            if (l) { tz_zone[l - 1] = 0; dirty = 1; }
+            return;
+        }
+        int c = key_char(code, shift);
+        if (c) {
+            size_t l = strlen(tz_zone);
+            if (l < 60 && (isalnum((unsigned char)c) || c == '/' || c == '_' ||
+                           c == '-' || c == '+')) {
+                tz_zone[l] = (char)c;
+                tz_zone[l + 1] = 0;
+                dirty = 1;
+            }
+        }
+        return;
     }
 }
 

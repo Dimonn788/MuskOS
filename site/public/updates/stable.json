@@ -1,13 +1,13 @@
 {
-  "version": "0.5.5renew",
-  "build": "761F",
+  "version": "0.5.6",
+  "build": "3A97",
   "codename": "Renew",
   "channel": "stable",
   "released": "2026-12-11",
   "min_version": "0.5.0",
-  "size": 56167824,
-  "sha256": "9F5749D2F4CFE1AFC052948EB391FEB0659BE11EE53E170AEACB84EC38B8F554",
-  "url": "/updates/muskos-0.5.5renew-update.tar.gz",
+  "size": 79492189,
+  "sha256": "89D71FFD0A52F20C89F67F5C61D7E6C10DF8375390C111E3023FCB760A140960",
+  "url": "/updates/muskos-0.5.6-update.tar.gz",
   "notes": [
     "Новый клиент VPN: подписки, серверы VLESS/Reality и Trojan, тест пинга, режим TUN.",
     "Ещё 5 обоев: Midnight, Sand, Forest, Violet, Ice.",

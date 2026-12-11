@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """Patch MuskOS rootfs.tar.gz in place (streaming), preserving all tar metadata.
 
 Replaces selected files with the patched versions from build/ and appends the
@@ -72,9 +72,9 @@ ADD = {
     './usr/share/applications/musk-sound.desktop': 0o644,
     './usr/share/applications/musk-calendar.desktop': 0o644,
     './usr/share/applications/musk-installer.desktop': 0o644,
-    './usr/share/applications/musk-update.desktop': 0o644,
     './usr/share/applications/musk-vpn.desktop': 0o644,
     './usr/share/muskos/sounds/test.wav': 0o644,
+    './usr/share/muskos/timezones.txt': 0o644,
     './usr/lib/firefox/distribution/policies.json': 0o644,
 }
 for _name in ('aurora', 'ember', 'graphite', 'ocean', 'musk',

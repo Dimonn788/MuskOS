@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build muskos-0.5.5renew.iso by updating the original 0.4.0 ISO in place.
+"""Build muskos-<VERSION>.iso by updating the original 0.4.0 ISO in place.
 
 Opening the original image (instead of creating a new ISO from scratch) keeps
 its El Torito BIOS/UEFI boot structures, hybrid MBR, Joliet and Rock Ridge
@@ -19,9 +19,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WORK = os.path.dirname(HERE)
 ORIG = os.path.join(WORK, '..', 'muskos-0.4.0', 'muskos-0.4.0.iso')
 ORIG = os.path.normpath(ORIG)
-OUT = os.path.join(WORK, 'out', 'muskos-0.5.5renew.iso')
 VERSION_FILE = os.path.join(HERE, 'VERSION')
 VERSION = open(VERSION_FILE, encoding='utf-8').read().strip()
+OUT = os.path.join(WORK, 'out', 'muskos-%s.iso' % VERSION)
 
 FILES = {
     '/boot/bzImage': os.path.join(HERE, 'kernel', 'vmlinuz'),
@@ -141,7 +141,7 @@ def main():
     with open(sums, 'w', encoding='utf-8', newline='\n') as f:
         f.write('%s  %s\n' % (digest, os.path.basename(OUT)))
     readme = None
-    rdir = os.path.join(os.path.dirname(WORK), 'muskos-0.5.5renew')
+    rdir = os.path.join(os.path.dirname(WORK), 'muskos-%s' % VERSION)
     for name in ('README.md', 'readme.txt'):
         p = os.path.join(rdir, name)
         if os.path.isfile(p):
