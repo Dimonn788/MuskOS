@@ -303,15 +303,12 @@ live|standard|white|stream)
     say "Unpacking the live desktop image from the medium..."
     [ -f "$MEDIA/muskos/livedesk.delta.tar.gz" ] || die "live desktop image is missing on the medium"
     gzip -dc "$MEDIA/muskos/rootfs.tar.gz" | tar -x -C /mnt/target || die "failed to unpack the base system"
-    if [ -f "$MEDIA/muskos/livedesk.remove" ]; then
-      while IFS= read -r rp; do
-        [ -n "$rp" ] || continue
-        case "$rp" in
-          ./lib/modules*|lib/modules*|./lib/firmware*|lib/firmware*) continue ;;
-        esac
-        rm -rf "/mnt/target/${rp#./}"
-      done < "$MEDIA/muskos/livedesk.remove"
-    fi
+    # NOTE: livedesk.remove is a live-boot manifest (it lists base paths that
+    # the RAM image drops).  Applying it to an installed system deleted
+    # /lib/modules, /usr/libexec/muskos, browser desktop entries and other
+    # package files, while apk still believed they were installed.  The
+    # installed target is the full base rootfs plus the desktop delta, so the
+    # removal list must not be applied here.
     gzip -dc "$MEDIA/muskos/livedesk.delta.tar.gz" | tar -x -C /mnt/target || die "failed to unpack the live desktop"
   fi
   rm -rf /mnt/target/var/log/* /mnt/target/var/cache/* /mnt/target/var/tmp/* 2>/dev/null
