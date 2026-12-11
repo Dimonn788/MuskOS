@@ -22,7 +22,7 @@ if command -v udevd >/dev/null 2>&1; then
   udevd --daemon 2>/dev/null
   udevadm trigger --type=subsystems --action=add 2>/dev/null
   udevadm trigger --type=devices --action=add 2>/dev/null
-  udevadm settle --timeout=5 2>/dev/null
+  udevadm settle --timeout=2 2>/dev/null
 fi
 export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/0}
 mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR" 2>/dev/null
@@ -42,7 +42,7 @@ if command -v pipewire >/dev/null 2>&1; then
     WP_PID=$!
   }
   export PULSE_SERVER="unix:$XDG_RUNTIME_DIR/pulse/native"
-  for i in $(seq 1 30); do
+  for i in $(seq 1 10); do
     [ -S "$XDG_RUNTIME_DIR/pulse/native" ] && break
     sleep 0.1
   done
@@ -61,6 +61,9 @@ stop_audio() {
 # /lib/firmware) is available, then let Xorg/modesetting use glamor on it.
 GPU_LOG=/var/log/gpu.log
 : > "$GPU_LOG" 2>/dev/null
+if [ ! -d "/lib/modules/$(uname -r)" ] && command -v musk-fix-modules >/dev/null 2>&1; then
+  musk-fix-modules
+fi
 for m in amdgpu radeon i915 nouveau; do
   modprobe -q "$m" 2>/dev/null
   grep -q "^$m " /proc/modules && break
@@ -73,7 +76,7 @@ else
   modprobe -v amdgpu >> "$GPU_LOG" 2>&1
   dmesg 2>/dev/null | grep -iE 'amdgpu|firmware|drm' | tail -30 >> "$GPU_LOG"
 fi
-for i in $(seq 1 40); do
+for i in $(seq 1 20); do
   [ -e /dev/dri/renderD128 ] && break
   sleep 0.1
 done
@@ -122,13 +125,6 @@ fi
 
 XORG=$(command -v Xorg 2>/dev/null)
 if [ -n "$XORG" ] && { [ -e /dev/dri/card0 ] || [ -e /dev/fb0 ]; }; then
-  # --- device manager (needed by Xorg for keyboard/mouse hot-plug)
-  if command -v udevd >/dev/null 2>&1; then
-    udevd --daemon 2>/dev/null
-    udevadm trigger --type=subsystems --action=add 2>/dev/null
-    udevadm trigger --type=devices --action=add 2>/dev/null
-    udevadm settle --timeout=5 2>/dev/null
-  fi
   # --- X authority (no network listening)
   XAUTH=/run/muskos/Xauthority; : > $XAUTH
   if command -v xauth >/dev/null 2>&1; then

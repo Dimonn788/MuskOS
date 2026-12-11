@@ -132,7 +132,8 @@ def load_overrides():
 # strings.  Neither belongs in the live desktop: the sources are build
 # artefacts, and version files must come from the patched base rootfs.
 EXCLUDE_PREFIXES = ('src/', 'src')
-BASE_ONLY = {'etc/muskos/version'}
+BASE_ONLY = {'etc/muskos/version', 'usr/sbin/musk-install',
+             'usr/sbin/musk-boot', 'usr/bin/musk-open'}
 try:
     import patch_rootfs as _pr
     BASE_ONLY |= {n[2:] if n.startswith('./') else n for n in _pr.VERSION_FILES}
@@ -202,7 +203,8 @@ def main():
     # The live image must keep the firmware shipped in the base rootfs (AMD
     # GPUs, added in 0.5.5); the old live snapshot simply does not have it.
     for n in base:
-        if n == 'lib/firmware/amdgpu' or n.startswith('lib/firmware/amdgpu/'):
+        if (n == 'lib/firmware' or n.startswith('lib/firmware/') or
+                n == 'lib/modules' or n.startswith('lib/modules/')):
             full_names.add(n)
     actual_names = set()
     overrides = load_overrides()

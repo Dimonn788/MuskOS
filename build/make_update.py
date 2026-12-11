@@ -37,13 +37,14 @@ POST_INSTALL = r'''#!/bin/sh
 # Mesa (AMD 3D / VA-API).  Runs synchronously so the user sees the progress and
 # a reboot cannot interrupt a package database update.
 command -v apk >/dev/null 2>&1 || exit 0
+[ -x /usr/bin/musk-fix-modules ] && /usr/bin/musk-fix-modules
 mkdir -p /var/log /var/lib/muskos 2>/dev/null
 echo "Установка браузера, звука и 3D-драйверов (может занять несколько минут)…"
 apk update || echo "нет доступа к репозиторию Alpine — проверьте интернет"
 for p in pipewire pipewire-pulse wireplumber dbus tzdata \
          mesa mesa-dri-gallium mesa-egl mesa-gbm mesa-gl mesa-gles \
          mesa-va-gallium libva libva-utils mesa-utils chromium \
-         xf86-video-amdgpu linux-firmware-amdgpu; do
+         avahi-libs svt-av1 xf86-video-amdgpu linux-firmware-amdgpu; do
     echo "  → $p"
     apk add --no-progress "$p" || echo "  ! $p не установлен"
 done

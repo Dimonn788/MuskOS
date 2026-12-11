@@ -1,5 +1,7 @@
 # Standard edition: everyday desktop applications
 chromium
+avahi-libs
+svt-av1
 nano
 htop
 feh

@@ -306,6 +306,9 @@ live|standard|white|stream)
     if [ -f "$MEDIA/muskos/livedesk.remove" ]; then
       while IFS= read -r rp; do
         [ -n "$rp" ] || continue
+        case "$rp" in
+          ./lib/modules*|lib/modules*|./lib/firmware*|lib/firmware*) continue ;;
+        esac
         rm -rf "/mnt/target/${rp#./}"
       done < "$MEDIA/muskos/livedesk.remove"
     fi

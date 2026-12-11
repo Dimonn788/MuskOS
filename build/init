@@ -194,11 +194,11 @@ if hasarg muskos.live && ! hasarg muskos.install; then
         fi
         # kernel modules live in the initramfs (the live image is built without
         # them to keep the ISO small); copy them into the new root.
-        if [ -d /lib/modules ]; then
+        if [ -d /lib/modules ] && [ ! -d "/newroot/lib/modules/$(uname -r)" ]; then
           mkdir -p /newroot/lib/modules
           cp -a /lib/modules/. /newroot/lib/modules/ 2>/dev/null
         fi
-        if [ -d /lib/firmware ]; then
+        if [ -d /lib/firmware ] && [ ! -d /newroot/lib/firmware/amdgpu ]; then
           mkdir -p /newroot/lib/firmware
           cp -a /lib/firmware/. /newroot/lib/firmware/ 2>/dev/null
         fi

@@ -1,0 +1,22 @@
+#!/bin/sh
+# Restore /lib/modules from the boot initramfs if an old install lost them.
+K=$(uname -r)
+D=/lib/modules/$K
+[ -d "$D" ] && exit 0
+LOG=/var/log/musk-modules.log
+mkdir -p /var/log 2>/dev/null
+for s in /boot/initramfs.gz /boot/initramfs.img /boot/initrd.gz; do
+  [ -f "$s" ] || continue
+  T=$(mktemp -d 2>/dev/null) || continue
+  zcat "$s" 2>/dev/null | (cd "$T" && cpio -id 'lib/modules/*' 2>/dev/null)
+  if [ -d "$T/lib/modules/$K" ]; then
+    mkdir -p /lib/modules
+    cp -a "$T/lib/modules/." /lib/modules/ 2>/dev/null
+    rm -rf "$T"
+    echo "restored modules from $s" >>"$LOG"
+    exit 0
+  fi
+  rm -rf "$T"
+done
+echo "kernel modules not found (kernel $K)" >>"$LOG"
+exit 1
