@@ -1,0 +1,16 @@
+#!/bin/sh
+# open a file with a sensible program (used by muskfiles)
+f="$1"; [ -e "$f" ] || exit 1
+ext=$(echo "${f##*.}" | tr 'A-Z' 'a-z')
+have() { command -v "$1" >/dev/null 2>&1; }
+edit() { if have nano; then exec musk-term -e nano "$f"; else exec musk-term -e less "$f"; fi; }
+case "$ext" in
+  png|jpg|jpeg|gif|bmp|webp|svg) have feh && exec feh "$f"; have firefox && exec firefox "$f" ;;
+  mp3|flac|ogg|wav|m4a|opus|mp4|mkv|avi|mov|webm) have mpv && exec mpv "$f" ;;
+  pdf) have mupdf && exec mupdf "$f"; have firefox && exec firefox "$f" ;;
+  html|htm) have firefox && exec firefox "$f" ;;
+  sh) [ -x "$f" ] && exec musk-term -hold -e "$f" ;;
+esac
+case "$(file -b --mime-type "$f" 2>/dev/null)" in text/*|application/json|application/xml|"") edit ;; esac
+case "$ext" in txt|md|log|conf|cfg|ini|csv|json|yml|yaml|toml|xml|rs|c|h|py|js|css|sh|"") edit ;; esac
+exec musk-term -hold -e sh -c "echo 'Для этого типа файлов не установлена программа:'; echo \"$f\"; echo; echo 'Установите приложения: musk-x11 install'"

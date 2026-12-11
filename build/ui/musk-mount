@@ -1,0 +1,5 @@
+#!/bin/sh
+# musk-mount /dev/sdXN  -> mounts under /media/NAME and prints the mount point
+dev="$1"; [ -b "$dev" ] || { echo "not a block device: $dev" >&2; exit 1; }
+mp=/media/$(basename "$dev"); mkdir -p "$mp"
+if mount -o rw,noatime "$dev" "$mp" 2>/tmp/musk-mount.err || mount -o ro "$dev" "$mp" 2>>/tmp/musk-mount.err; then echo "$mp"; else cat /tmp/musk-mount.err >&2; rmdir "$mp" 2>/dev/null; exit 1; fi

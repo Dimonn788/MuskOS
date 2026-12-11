@@ -1,0 +1,18 @@
+#!/bin/sh
+# musk-menu - open the MuskOS start menu (falls back to rofi).
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+export DISPLAY=${DISPLAY:-:0}
+HOME=${HOME:-/root}
+
+if command -v musk-start >/dev/null 2>&1; then
+  exec musk-start
+fi
+if command -v rofi >/dev/null 2>&1; then
+  exec rofi -show drun -config "$HOME/.config/rofi/config.rasi" -normal-window
+fi
+if command -v xterm >/dev/null 2>&1; then
+  exec xterm -geometry 70x16+120+120 -title "MuskOS: applications" -e sh -c \
+    'printf "Terminal\nFiles\nSettings\nBrowser\n"; echo; echo "the start menu is not installed"; read x'
+fi
+exit 1

@@ -1,0 +1,124 @@
+#!/bin/sh
+# MuskOS stage 2 (PID 1): runs both from the RAM live image and from an installed disk.
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export HOME=/root
+mountpoint -q /proc || mount -t proc proc /proc
+mountpoint -q /sys  || mount -t sysfs sysfs /sys
+mountpoint -q /dev  || mount -t devtmpfs devtmpfs /dev
+mkdir -p /dev/pts /dev/shm
+mount -t devpts devpts /dev/pts 2>/dev/null
+mount -t tmpfs tmpfs /dev/shm 2>/dev/null
+mountpoint -q /run || mount -t tmpfs tmpfs /run
+mountpoint -q /tmp || mount -t tmpfs tmpfs /tmp
+chmod 1777 /tmp
+
+CMDLINE=$(cat /proc/cmdline)
+hasarg() { for a in $CMDLINE; do [ "$a" = "$1" ] && return 0; done; return 1; }
+getarg() { for a in $CMDLINE; do case "$a" in "$1="*) echo "${a#*=}"; return 0;; esac; done; return 1; }
+
+# --- headless install used by build/test_boot.py -------------------------
+if hasarg muskos.install; then
+  AT=$(getarg muskos.autotest)
+  if [ -n "$AT" ]; then
+    echo "[muskos] autotest: installing edition '$AT' to /dev/vda"
+    /usr/sbin/musk-install --disk /dev/vda --hostname musk --edition "$AT" \
+      --ai cloud --confirm-hostname musk --yes
+    echo "AUTOTEST_INSTALL_RC=$?"
+    poweroff -f
+  fi
+fi
+
+# installed or live?
+if grep -qE '^[^ ]+ / ext4 ' /proc/mounts; then MUSK_MODE=installed
+elif [ -n "$(getarg root)" ] && ! hasarg muskos.live; then MUSK_MODE=ram
+else MUSK_MODE=live; fi
+export MUSK_MODE
+mkdir -p /run/muskos; echo "$MUSK_MODE" > /run/muskos/mode
+
+[ -s /etc/hostname ] && hostname "$(cat /etc/hostname)" || hostname muskos
+ip link set lo up 2>/dev/null
+
+# compressed RAM swap: more usable memory on small machines
+if [ -e /sys/block/zram0/disksize ]; then
+  mem_kb=$(awk '/MemTotal/{print $2}' /proc/meminfo)
+  echo $((mem_kb * 1024 / 2)) > /sys/block/zram0/disksize 2>/dev/null &&
+    mkswap /dev/zram0 >/dev/null 2>&1 && swapon -p 100 /dev/zram0 2>/dev/null
+fi
+
+# restore the mixer levels saved by the sound settings (musk-sound)
+if command -v alsactl >/dev/null 2>&1; then
+  mkdir -p /run/lock/alsa /var/lib/alsa
+  [ -s /var/lib/alsa/asound.state ] && alsactl -q restore 2>/dev/null
+fi
+
+# network: DHCP on every ethernet-like interface, in the background so boot is never blocked
+/usr/bin/musk-net boot &
+
+# optional root shell on a serial port for debugging: kernel arg muskos.debug=ttyS0
+if DBG=$(getarg muskos.debug) && [ -n "$DBG" ]; then
+  ( while true; do sh -i </dev/$DBG >/dev/$DBG 2>&1; sleep 1; done ) &
+fi
+
+# --- live installer entry
+if hasarg muskos.install; then
+  for i in 1 2 3 4 5 6 7 8 9 10; do [ -e /sys/class/net ] && break; sleep 0.2; done
+  # remember the install medium so no installer can offer it as a target
+  mkdir -p /mnt/iso /run/muskos
+  for d in /dev/sr0 /dev/sr1 /dev/cdrom /dev/sd? /dev/sd??; do
+    [ -b "$d" ] || continue
+    if mount -t iso9660 -o ro "$d" /mnt/iso 2>/dev/null || mount -o ro "$d" /mnt/iso 2>/dev/null; then
+      if [ -f /mnt/iso/muskos/rootfs.tar.gz ]; then
+        echo "$d" > /run/muskos/media
+        case "$d" in
+          /dev/sd?[0-9]*) echo "${d%[0-9]}" > /run/muskos/media-base ;;
+          /dev/sd??[0-9]*) echo "${d%[0-9]}" > /run/muskos/media-base ;;
+          /dev/vd?[0-9]*) echo "${d%[0-9]}" > /run/muskos/media-base ;;
+          *) echo "$d" > /run/muskos/media-base ;;
+        esac
+        umount /mnt/iso 2>/dev/null
+        break
+      fi
+      umount /mnt/iso 2>/dev/null
+    fi
+  done
+  # give USB/SCSI disks a moment to appear before the framebuffer list is built
+  for i in $(seq 1 20); do
+    ls /sys/block 2>/dev/null | grep -vqE '^(loop|ram|zram|sr|scd|fd|nbd|dm-|md|mtdblock)' && break
+    sleep 0.5
+  done
+  # graphical installer on the framebuffer; the text installer is the fallback
+  if [ -e /dev/fb0 ] && [ -x /usr/bin/musk-live ] && [ -f /usr/share/muskos/musk-font.bin ]; then
+    for i in $(seq 1 25); do [ -e /dev/input/event0 ] && break; sleep 0.2; done
+    /usr/bin/musk-live --install
+  fi
+  clear
+  while true; do
+    /usr/sbin/musk-install
+    echo; echo "Installer exited. Type 'musk-install' to try again, 'reboot' to restart."
+    sh -i </dev/console >/dev/console 2>&1
+  done
+fi
+
+# --- graphics check (helps when a VM has no usable framebuffer driver)
+if [ ! -e /dev/fb0 ] && [ ! -e /dev/dri/card0 ]; then
+  echo "[muskos] no framebuffer (/dev/fb0) and no DRM device (/dev/dri/card0) found."
+  echo "[muskos] The graphical desktop is unavailable; the text console is used instead."
+  echo "[muskos] VirtualBox: use the VBoxVGA/VBoxSVGA adapter, or boot with the kernel option vga=793."
+fi
+
+# --- graphical session (X11 + muskdesk if installed, otherwise the legacy framebuffer desktop)
+if ! hasarg muskos.text; then
+  /usr/sbin/musk-session
+fi
+
+clear
+cat /etc/motd
+case "$MUSK_MODE" in
+  live) echo "  LIVE mode: nothing is saved. Run 'musk-install' to install MuskOS to a disk."; echo ;;
+  ram)  echo "  Running from RAM: changes are lost at shutdown."; echo ;;
+esac
+while true; do
+  sh -i </dev/console >/dev/console 2>&1
+  echo "[init] shell exited, restarting... (type 'poweroff' to shut down)"
+  sleep 1
+done

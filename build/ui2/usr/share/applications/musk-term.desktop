@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Терминал
+Name[ru]=Терминал
+Comment=Command line
+Comment[ru]=Командная строка
+Exec=musk-term
+Icon=/usr/share/muskos/icons/terminal.png
+Terminal=false
+Categories=System;TerminalEmulator;
+StartupNotify=false

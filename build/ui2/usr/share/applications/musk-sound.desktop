@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Звук
+Name[ru]=Звук
+Comment=Output device, volume and mute
+Comment[ru]=Устройство вывода, громкость и выключение звука
+Exec=musk-sound
+Icon=/usr/share/muskos/icons/sound.png
+Terminal=false
+Categories=Settings;AudioVideo;
+NoDisplay=true
+StartupNotify=false

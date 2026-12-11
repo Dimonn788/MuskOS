@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Браузер
+Name[ru]=Браузер
+Comment=Web browser
+Comment[ru]=Веб-браузер
+Exec=firefox
+TryExec=firefox
+Icon=/usr/share/muskos/icons/browser.png
+Terminal=false
+Categories=Network;WebBrowser;
+StartupNotify=false

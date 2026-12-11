@@ -1,0 +1,90 @@
+#!/bin/sh
+# MuskOS graphical session.
+#   X11 present (Alpine xorg-server)  ->  Xorg + muskdesk (xcb window manager, panel, dock)
+#   otherwise                         ->  legacy framebuffer desktop (muskdesk-legacy)
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export HOME=${HOME:-/root} LANG=C.UTF-8
+mkdir -p /run/muskos /var/log /tmp/.X11-unix /etc/X11/xorg.conf.d; chmod 1777 /tmp/.X11-unix
+for i in $(seq 1 50); do [ -e /dev/fb0 ] || [ -e /dev/dri/card0 ] && break; sleep 0.2; done
+
+# --- write a minimal Xorg config that matches the device we actually have
+if [ -e /dev/dri/card0 ]; then
+  # KMS driver (vboxvideo, simpledrm, virtio-gpu, i915, amdgpu, ...) -> generic modesetting
+  cat > /etc/X11/xorg.conf.d/99-musk-auto.conf <<'XCONF'
+Section "Device"
+    Identifier "musk-auto"
+    Driver "modesetting"
+EndSection
+Section "Screen"
+    Identifier "musk-screen"
+    Device "musk-auto"
+    DefaultDepth 24
+EndSection
+XCONF
+elif [ -e /dev/fb0 ]; then
+  cat > /etc/X11/xorg.conf.d/99-musk-auto.conf <<'XCONF'
+Section "Device"
+    Identifier "musk-auto"
+    Driver "fbdev"
+EndSection
+Section "Screen"
+    Identifier "musk-screen"
+    Device "musk-auto"
+    DefaultDepth 24
+EndSection
+XCONF
+else
+  rm -f /etc/X11/xorg.conf.d/99-musk-auto.conf 2>/dev/null
+fi
+
+XORG=$(command -v Xorg 2>/dev/null)
+if [ -n "$XORG" ] && [ -x /usr/bin/muskdesk ] && { [ -e /dev/dri/card0 ] || [ -e /dev/fb0 ]; }; then
+  # --- device manager (needed by Xorg for keyboard/mouse hot-plug)
+  if command -v udevd >/dev/null 2>&1; then
+    udevd --daemon 2>/dev/null
+    udevadm trigger --type=subsystems --action=add 2>/dev/null
+    udevadm trigger --type=devices --action=add 2>/dev/null
+    udevadm settle --timeout=5 2>/dev/null
+  fi
+  # --- X authority (no network listening)
+  XAUTH=/run/muskos/Xauthority; : > $XAUTH
+  if command -v xauth >/dev/null 2>&1; then
+    cookie=$(dd if=/dev/urandom bs=16 count=1 2>/dev/null | od -An -tx1 | tr -d ' \n')
+    xauth -q -f $XAUTH add :0 . "$cookie"
+    XARGS="-auth $XAUTH"
+  else
+    XARGS="-ac"
+  fi
+  export DISPLAY=:0 XAUTHORITY=$XAUTH
+  echo "[session] starting Xorg..."
+  $XORG :0 vt1 -keeptty -nolisten tcp -noreset $XARGS > /var/log/xorg-start.log 2>&1 &
+  XPID=$!
+  ok=0
+  for i in $(seq 1 100); do
+    [ -S /tmp/.X11-unix/X0 ] && { ok=1; break; }
+    kill -0 $XPID 2>/dev/null || break
+    sleep 0.2
+  done
+  if [ $ok = 1 ]; then
+    [ -r /etc/muskos/keyboard.conf ] && . /etc/muskos/keyboard.conf
+    command -v setxkbmap >/dev/null 2>&1 && setxkbmap -layout "${KB_LAYOUT:-us,ru}" -option "${KB_OPTIONS:-grp:alt_shift_toggle}"
+    command -v xset >/dev/null 2>&1 && xset s off -dpms s noblank
+    /usr/bin/muskdesk
+    kill $XPID 2>/dev/null; wait $XPID 2>/dev/null
+    echo "[session] desktop session ended"
+    exit 0
+  fi
+  echo "[session] Xorg did not start (see /var/log/xorg-start.log and /var/log/Xorg.0.log) - using the legacy desktop"
+  kill $XPID 2>/dev/null
+elif [ -z "$XORG" ] && [ -e /dev/fb0 ]; then
+  echo "[session] X11 is not installed - using the legacy desktop. Run 'musk-x11 install' to get the full desktop."
+fi
+
+# --- legacy framebuffer desktop / text console
+if [ -e /dev/fb0 ] && [ -x /usr/bin/muskdesk-legacy ]; then
+  for i in $(seq 1 25); do [ -e /dev/input/event0 ] && break; sleep 0.2; done
+  /usr/bin/muskdesk-legacy
+  /usr/bin/muskdesk-legacy --text
+  echo "legacy desktop exited - falling back to the text console"
+fi
+exit 0

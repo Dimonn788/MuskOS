@@ -1,0 +1,16 @@
+#!/bin/sh
+# Installs a comfortable set of everyday tools over the network.
+echo "Checking network..."
+if ! wget -q -T 8 -O /dev/null "$(head -1 /etc/apk/repositories)/x86_64/APKINDEX.tar.gz" 2>/dev/null; then
+  echo "Repository not reachable - trying DHCP..."
+  musk-net up >/dev/null 2>&1
+  if ! wget -q -T 8 -O /dev/null "$(head -1 /etc/apk/repositories)/x86_64/APKINDEX.tar.gz" 2>/dev/null; then
+    echo "No working internet. Run 'musk-net test' to see which step fails."; exit 1
+  fi
+fi
+if [ "$(cat /run/muskos/mode 2>/dev/null)" = live ]; then
+  echo "Live mode: packages go to RAM (~150 MB needed; run QEMU with -m 1024 or more). Install MuskOS to disk to keep them."
+fi
+apk update && apk add nano htop curl less file git tmux bash ncurses ncurses-terminfo-base \
+  mandoc man-pages mandoc-apropos openssh-client iputils bind-tools util-linux python3 \
+  && echo "Done. Try: nano, htop, git, python3, tmux, curl"

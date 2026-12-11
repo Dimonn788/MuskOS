@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Установить MuskOS
+Name[ru]=Установить MuskOS
+Comment=Install MuskOS on this computer
+Comment[ru]=Установить MuskOS на этот компьютер
+Exec=musk-installer
+Icon=/usr/share/muskos/icons/installer-gold.png
+Terminal=false
+Categories=System;
+X-Musk-Live-Only=true
+StartupNotify=false

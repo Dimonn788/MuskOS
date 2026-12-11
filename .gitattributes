@@ -1,0 +1,12 @@
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.gz binary
+*.iso binary
+*.bin binary
+*.wav binary
+*.xbm binary
+build/ui2/usr/bin/* binary
+build/ui2/usr/share/muskos/musk-font.bin binary

@@ -1,0 +1,14 @@
+MuskOS roadmap
+==============
+0.4H  Harrier (Лунь)       Base desktop. X11/Wayland, Firefox, OBS, muskdesk, muskfiles. RAM: 80-600 MB.   <- this release (X11)
+0.5F  Falcon (Сокол)       Speed and GPU. Native Wayland compositor, 60 FPS UI, DRM/KMS, vsync, no tearing.
+0.6E  Eagle (Орёл)         Scale and displays. HiDPI, fractional scaling, multi-monitor, 4K, dynamic DPI.
+0.7P  Phoenix (Феникс)     Reliability and rollbacks. Btrfs/ZFS snapshots, musk-rollback, self-healing initramfs, recovery mode.
+0.8G  Griffin (Грифон)     Development and isolation. Docker/Podman, VS Code Remote, Wine/Proton, sandboxed apps, musk-dev.
+0.9S  Sparrow (Воробей)    Ultra-minimalism. TUI instead of GUI, headless mode, serial console, <50 MB RAM, IoT/embedded.
+1.0T  Thunderbird          Maturity and connectivity. musk-mail (IMAP/CalDAV/PGP), LTS (5 years), HCL, security advisories, enterprise-ready.
+
+Version suffixes
+  W (White)   minimal base: kernel, Alpine, X11/Wayland, empty muskdesk, apk, musk-setup. No GUI applications.
+  S (Stream)  content creation: base + OBS, ffmpeg, audacity, kdenlive, Discord, Twitch CLI, low-latency kernel parameters.
+  (none)      standard desktop out of the box: the full set of everyday applications.

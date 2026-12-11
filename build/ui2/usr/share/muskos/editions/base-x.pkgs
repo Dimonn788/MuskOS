@@ -1,0 +1,28 @@
+# X11 base used by every edition (Alpine package names).
+# Lines without a prefix are required; lines starting with ? are optional (skipped if missing).
+xorg-server
+xf86-input-libinput
+eudev
+xkeyboard-config
+xkbcomp
+setxkbmap
+xauth
+xset
+xrandr
+xrdb
+font-dejavu
+openbox
+tint2
+rofi
+feh
+gtk+3.0
+adwaita-icon-theme
+alsa-utils
+?alsa-ucm-conf
+?xf86-video-fbdev
+?xf86-video-vesa
+?gtk+3.0-lang
+?openbox-lang
+?musl-locales
+?musl-locales-lang
+xterm

@@ -1,0 +1,91 @@
+#!/bin/sh
+# musk-gpu - report the graphics hardware and install the matching Mesa /
+# firmware packages from the Alpine repositories.
+#
+#   musk-gpu                show the GPU, the kernel driver and the OpenGL renderer
+#   musk-gpu install        install Mesa + firmware for the detected GPU
+#
+# The kernel already ships i915 (Intel), amdgpu/radeon (AMD) and nouveau
+# (NVIDIA) in MuskOS 0.5.0.  This helper adds the user-space half: firmware
+# and the Mesa driver, which live in the Alpine packages.
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+detect()
+{
+  VENDOR=""
+  NAME=""
+  if have lspci; then
+    LINE=$(lspci 2>/dev/null | grep -Ei 'vga|3d|display' | head -1)
+    NAME=$LINE
+    case "$LINE" in
+      *Intel*) VENDOR=intel ;;
+      *AMD*|*ATI*|*Advanced\ Micro\ Devices*) VENDOR=amd ;;
+      *NVIDIA*) VENDOR=nvidia ;;
+      *VMware*) VENDOR=vmware ;;
+      *VirtualBox*|*InnoTek*) VENDOR=vbox ;;
+      *Red\ Hat*|*QXL*|*Virtio*) VENDOR=virtio ;;
+    esac
+  fi
+  if [ -z "$VENDOR" ]; then
+    case "$(cat /sys/class/drm/card0/device/vendor 2>/dev/null)" in
+      0x8086) VENDOR=intel ;;
+      0x1002) VENDOR=amd ;;
+      0x10de) VENDOR=nvidia ;;
+      0x15ad) VENDOR=vmware ;;
+      0x80ee) VENDOR=vbox ;;
+      0x1af4|0x1234) VENDOR=virtio ;;
+    esac
+  fi
+  DRIVER=""
+  for d in /sys/class/drm/card*/device/driver; do
+    [ -e "$d" ] || continue
+    DRIVER=$(basename "$(readlink -f "$d")")
+    break
+  done
+}
+
+show()
+{
+  detect
+  echo "Графическое устройство:"
+  if [ -n "$NAME" ]; then echo "  $NAME"; else echo "  не определено"; fi
+  echo "  производитель: ${VENDOR:-неизвестен}"
+  echo "  драйвер ядра:  ${DRIVER:-не загружен}"
+  echo
+  echo "Модули ядра MuskOS 0.5.0: i915, amdgpu, radeon, nouveau, vmwgfx, vboxvideo, virtio-gpu."
+  if have glxinfo; then
+    echo "OpenGL: $(glxinfo -B 2>/dev/null | grep -E 'OpenGL renderer' | cut -d: -f2- | sed 's/^ //')"
+  else
+    echo "OpenGL: установите mesa-utils, чтобы увидеть средство визуализации."
+  fi
+  echo
+  echo "Установить пользовательские драйверы и прошивки: musk-gpu install"
+}
+
+install_pkgs()
+{
+  detect
+  PKGS="mesa mesa-dri-gallium mesa-utils"
+  case "$VENDOR" in
+    intel) PKGS="$PKGS mesa-vulkan-intel linux-firmware-i915" ;;
+    amd)   PKGS="$PKGS mesa-vulkan-radeon linux-firmware-amdgpu" ;;
+    nvidia) PKGS="$PKGS linux-firmware-nvidia" ;;
+    vmware|vbox|virtio) PKGS="$PKGS mesa-dri-gallium" ;;
+  esac
+  echo "Будут установлены: $PKGS"
+  echo "(нужен интернет; пакеты берутся из репозиториев Alpine)"
+  # shellcheck disable=SC2086
+  apk add --no-progress $PKGS || {
+    echo "Не удалось установить пакеты. Проверьте сеть: musk-net status"; exit 1; }
+  echo
+  echo "Готово. Перезапустите графическую сессию (или перезагрузитесь)."
+}
+
+case "$1" in
+  install|--install) install_pkgs ;;
+  ""|show|--show) show ;;
+  -h|--help) sed -n '2,11p' "$0" ;;
+  *) echo "usage: musk-gpu [install|show]"; exit 2 ;;
+esac

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Файлы
+Name[ru]=Файлы
+Comment=File manager
+Comment[ru]=Проводник
+Exec=musk-files
+Icon=/usr/share/muskos/icons/files.png
+Terminal=false
+Categories=System;FileManager;
+StartupNotify=false

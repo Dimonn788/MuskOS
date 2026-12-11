@@ -1,0 +1,377 @@
+#!/bin/sh
+# musk-update - MuskOS updates over the air.
+#
+#   musk-update check            check for a new release
+#   musk-update install          check, download, verify and install it
+#   musk-update status           show the last check/install result
+#   musk-update rollback         restore the files replaced by the last update
+#   musk-update notes            print the release notes of the latest release
+#
+# Updates are published as a signed-by-SHA256 tarball plus a small JSON
+# manifest on https://muskos.lovable.app (see build/make_update.py):
+#
+#   updates/manifest.json
+#   updates/muskos-<version>-update.tar.gz
+#
+# The bundle contains files/ (the new files), remove.txt (files that must be
+# deleted), update.version, post-install.sh and update.files.  Everything is
+# verified before a single file on the system is touched; the replaced files
+# are backed up so `musk-update rollback` can undo the last update.
+set -u
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+umask 022
+
+CONF=/etc/muskos/update.conf
+[ -r "$CONF" ] && . "$CONF"
+BASE=${BASE:-https://muskos.lovable.app}
+CHANNEL=${CHANNEL:-stable}
+STATE_DIR=/var/lib/muskos/updates
+STATE="$STATE_DIR/state"
+MF="$STATE_DIR/manifest.json"
+LOG=/var/log/musk-update.log
+mkdir -p "$STATE_DIR" 2>/dev/null
+
+QUIET=0
+FORCE=0
+JSON=0
+for arg in "$@"; do
+  case "$arg" in
+    --quiet|-q) QUIET=1 ;;
+    --force) FORCE=1 ;;
+    --json) JSON=1 ;;
+    --help|-h) ;;
+    *) : ;;
+  esac
+done
+
+say() {
+  [ "$QUIET" = 1 ] && return 0
+  printf '%s\n' "$*"
+}
+err() { printf '%s\n' "$*" >&2; }
+logline() {
+  mkdir -p "${LOG%/*}" 2>/dev/null
+  printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >>"$LOG" 2>/dev/null
+}
+die() { err "Ошибка: $*"; logline "error: $*"; exit 1; }
+
+current_version() {
+  if [ -r /etc/muskos/version ]; then
+    sed -n '1p' /etc/muskos/version | tr -d ' \r\n'
+    return 0
+  fi
+  sed -n 's/^VERSION_ID="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' /etc/os-release 2>/dev/null | head -n1
+}
+
+version_ge() { # version_ge A B -> 0 when A >= B
+  awk -v a="$1" -v b="$2" 'BEGIN {
+    n=split(a,x,"."); m=split(b,y,".");
+    k=(n>m?n:m);
+    for(i=1;i<=k;i++){
+      xi=(i<=n?x[i]:0)+0; yi=(i<=m?y[i]:0)+0;
+      if(xi>yi) exit 0;
+      if(xi<yi) exit 1;
+    }
+    exit 0;
+  }'
+}
+
+jget() { # jget key -> first string value
+  sed -n 's/.*"'"$1"'"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$MF" 2>/dev/null | head -n1
+}
+jnum() {
+  sed -n 's/.*"'"$1"'"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$MF" 2>/dev/null | head -n1
+}
+notes() {
+  awk '
+    /"notes"[[:space:]]*:/ { in_notes=1 }
+    in_notes {
+      line=$0
+      while (match(line, /"[^"]*"/)) {
+        s=substr(line, RSTART+1, RLENGTH-2)
+        if (s != "notes") print s
+        line=substr(line, RSTART+RLENGTH)
+      }
+      if (/"\]/ || /\]/) exit
+    }' "$MF" 2>/dev/null
+}
+
+fetch_manifest() {
+  command -v wget >/dev/null 2>&1 || die "wget не найден (пакет busybox)"
+  rm -f "$MF.tmp"
+  if wget -q -T 25 -O "$MF.tmp" "$BASE/updates/manifest.json" 2>/dev/null ||
+     wget -q -T 25 -O "$MF.tmp" "$BASE/updates/$CHANNEL.json" 2>/dev/null; then
+    case "$(head -c 1 "$MF.tmp" 2>/dev/null)" in
+      "{") mv -f "$MF.tmp" "$MF"; return 0 ;;
+    esac
+  fi
+  rm -f "$MF.tmp"
+  return 1
+}
+
+state_set() { # key value
+  touch "$STATE" 2>/dev/null
+  grep -v "^$1=" "$STATE" >"$STATE.tmp" 2>/dev/null
+  printf '%s=%s\n' "$1" "$2" >>"$STATE.tmp"
+  mv -f "$STATE.tmp" "$STATE"
+}
+state_get() {
+  sed -n "s/^$1=//p" "$STATE" 2>/dev/null | tail -n1
+}
+
+resolve_url() {
+  case "$1" in
+    http://*|https://*) printf '%s' "$1" ;;
+    /*) printf '%s%s' "$BASE" "$1" ;;
+    *) printf '%s/updates/%s' "$BASE" "$1" ;;
+  esac
+}
+
+show_update() {
+  say "Доступно обновление MuskOS: $1"
+  [ -n "${2:-}" ] && say "Дата выпуска: $2"
+  [ -n "${3:-}" ] && say "Размер: $3 байт"
+  say "Текущая версия: $CV"
+  say ""
+  notes | sed 's/^/  • /'
+}
+
+cmd_check() {
+  CV=$(current_version)
+  if ! fetch_manifest; then
+    state_set last_check "$(date '+%Y-%m-%d %H:%M')"
+    state_set last_result "network-error"
+    die "не удалось получить список обновлений ($BASE/updates/manifest.json). Проверьте интернет."
+  fi
+  LV=$(jget version)
+  [ -n "$LV" ] || die "в ответе сервера нет поля version"
+  REL=$(jget released)
+  SZ=$(jnum size)
+  URL=$(resolve_url "$(jget url)")
+  if [ "$JSON" = 1 ]; then
+    printf 'current=%s\nlatest=%s\nreleased=%s\nsize=%s\nurl=%s\nsha256=%s\n' \
+      "$CV" "$LV" "$REL" "$SZ" "$URL" "$(jget sha256)"
+  fi
+  if [ "$LV" = "$CV" ]; then
+    say "Обновлений нет: установлена последняя версия $CV."
+    state_set last_check "$(date '+%Y-%m-%d %H:%M')"
+    state_set last_result "up-to-date"
+    state_set latest "$LV"
+    return 2
+  fi
+  if ! version_ge "$LV" "$CV"; then
+    say "На сервере более старая версия ($LV), установка не требуется."
+    state_set last_result "server-older"
+    return 2
+  fi
+  show_update "$LV" "$REL" "$SZ"
+  state_set last_check "$(date '+%Y-%m-%d %H:%M')"
+  state_set last_result "update-available"
+  state_set latest "$LV"
+  return 0
+}
+
+cmd_notes() {
+  [ -r "$MF" ] || fetch_manifest || die "нет связи с сервером обновлений"
+  notes
+}
+
+disk_free() { # MiB free on /
+  df -Pk / 2>/dev/null | awk 'NR==2 { print int($4/1024) }'
+}
+
+cmd_install() {
+  [ "$(id -u)" = 0 ] || die "установка обновлений требует root"
+  if [ -e /run/muskos/desktop ] && [ "$FORCE" != 1 ]; then
+    die "система запущена в live-режиме; обновлять можно только установленную систему"
+  fi
+  CV=$(current_version)
+  say "Проверка обновлений (канал $CHANNEL)…"
+  fetch_manifest || die "не удалось получить список обновлений"
+  LV=$(jget version)
+  [ -n "$LV" ] || die "в ответе сервера нет поля version"
+  if [ "$LV" = "$CV" ] && [ "$FORCE" != 1 ]; then
+    say "Обновлений нет: установлена последняя версия $CV."
+    state_set last_result "up-to-date"
+    return 2
+  fi
+  MIN=$(jget min_version)
+  if [ -n "$MIN" ] && ! version_ge "$CV" "$MIN"; then
+    die "для обновления нужна версия не ниже $MIN (установлена $CV). Установите новый ISO."
+  fi
+  URL=$(resolve_url "$(jget url)")
+  SHA=$(jget sha256 | tr 'a-f' 'A-F')
+  SZ=$(jnum size)
+  [ -n "$URL" ] && [ -n "$SHA" ] || die "некорректный манифест (url/sha256)"
+
+  FREE=$(disk_free)
+  NEED=$(( ${SZ:-0} / 1048576 * 3 + 256 ))
+  if [ -n "$FREE" ] && [ "$FREE" -lt "$NEED" ]; then
+    die "недостаточно места: нужно около $NEED МиБ, свободно $FREE МиБ"
+  fi
+
+  TMP=/var/tmp/muskos-update.tar.gz
+  say "Скачивание $LV…"
+  rm -f "$TMP"
+  wget -q -T 60 --tries=2 -O "$TMP" "$URL" || die "не удалось скачать обновление $URL"
+  [ -s "$TMP" ] || die "скачанный файл пуст"
+  if [ -n "$SZ" ] && [ "$SZ" -gt 0 ]; then
+    GOT=$(wc -c <"$TMP" | tr -d ' ')
+    [ "$GOT" = "$SZ" ] || die "размер не совпал: ожидалось $SZ, получено $GOT"
+  fi
+  say "Проверка SHA-256…"
+  GOT=$(sha256sum "$TMP" | awk '{ print toupper($1) }')
+  [ "$GOT" = "$SHA" ] || die "контрольная сумма не совпала (ожидалось $SHA, получено $GOT)"
+  gzip -t "$TMP" 2>/dev/null || die "архив повреждён"
+
+  if tar -tzf "$TMP" 2>/dev/null | grep -Eq '^/|(^|/)\.\.(/|$)'; then
+    die "в архиве есть недопустимые пути"
+  fi
+
+  STAGE="$STATE_DIR/stage"
+  rm -rf "$STAGE"
+  mkdir -p "$STAGE"
+  tar -xzf "$TMP" -C "$STAGE" || die "не удалось распаковать обновление"
+  [ -d "$STAGE/files" ] || die "в обновлении нет каталога files/"
+  BV=$(sed -n '1p' "$STAGE/update.version" 2>/dev/null | tr -d ' \r\n')
+  [ -n "$BV" ] || BV="$LV"
+  [ "$BV" = "$LV" ] || die "версия в архиве ($BV) не совпадает с манифестом ($LV)"
+  [ -f "$STAGE/update.files" ] || die "в обновлении нет списка update.files"
+
+  BK="$STATE_DIR/backup-$CV-$(date '+%Y%m%d-%H%M%S').tar.gz"
+  LIST="$STAGE/existing.list"
+  NEWL="$STAGE/added.list"
+  : >"$LIST"
+  : >"$NEWL"
+  sed -n 's#^files/##p' "$STAGE/update.files" 2>/dev/null | sed '/^$/d' >"$STAGE/all.list"
+  if [ -f "$STAGE/remove.txt" ]; then
+    sed -n 'p' "$STAGE/remove.txt" | sed '/^$/d' >>"$STAGE/all.list"
+  fi
+  sort -u "$STAGE/all.list" -o "$STAGE/all.list"
+  while IFS= read -r f; do
+    if [ -e "/$f" ]; then
+      printf '%s\n' "$f"
+    else
+      printf '%s\n' "$f" >>"$NEWL"
+    fi
+  done <"$STAGE/all.list" >"$LIST"
+
+  say "Резервная копия заменяемых файлов…"
+  if [ -s "$LIST" ]; then
+    tar -czf "$BK" -C / -T "$LIST" 2>/dev/null || die "не удалось создать резервную копию"
+  else
+    : >"$BK"
+  fi
+
+  restore() {
+    err "Откат изменений…"
+    if [ -s "$BK" ]; then
+      tar -xzf "$BK" -C / 2>/dev/null || err "не удалось полностью восстановить файлы; копия: $BK"
+    fi
+  }
+
+  say "Установка файлов…"
+  if [ -f "$STAGE/remove.txt" ]; then
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      rm -rf "/$f" 2>/dev/null
+    done <"$STAGE/remove.txt"
+  fi
+  if ! cp -a "$STAGE/files/." / 2>/dev/null; then
+    restore
+    die "не удалось скопировать файлы обновления"
+  fi
+
+  if [ -f "$STAGE/post-install.sh" ]; then
+    say "Завершение установки…"
+    if ! sh "$STAGE/post-install.sh" >>"$LOG" 2>&1; then
+      restore
+      die "post-install.sh завершился с ошибкой (журнал: $LOG)"
+    fi
+  fi
+
+  mkdir -p /etc/muskos
+  state_set previous "$CV"
+  printf '%s\n' "$LV" >/etc/muskos/version
+  state_set installed "$LV"
+  state_set installed_at "$(date '+%Y-%m-%d %H:%M')"
+  state_set last_result "installed"
+  state_set backup "$BK"
+  cp -f "$NEWL" "$STATE_DIR/added-$LV.list" 2>/dev/null
+  state_set added_list "$STATE_DIR/added-$LV.list"
+  rm -rf "$STAGE" "$TMP"
+  # keep only the newest backup
+  NEWEST=$(ls -1t "$STATE_DIR"/backup-*.tar.gz 2>/dev/null | head -n1)
+  for b in "$STATE_DIR"/backup-*.tar.gz; do
+    [ -e "$b" ] || continue
+    [ "$b" = "$NEWEST" ] && continue
+    rm -f "$b" 2>/dev/null
+  done
+  say ""
+  say "MuskOS обновлена до $LV."
+  say "Перезагрузите систему, чтобы применились все изменения."
+  logline "installed $LV (was $CV)"
+  return 0
+}
+
+cmd_rollback() {
+  [ "$(id -u)" = 0 ] || die "откат требует root"
+  BK=$(state_get backup)
+  [ -n "$BK" ] && [ -s "$BK" ] || die "нет резервной копии для отката"
+  say "Восстановление файлов из $BK…"
+  tar -xzf "$BK" -C / || die "не удалось распаковать резервную копию"
+  ADDED=$(state_get added_list)
+  if [ -n "$ADDED" ] && [ -f "$ADDED" ]; then
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      rm -f "/$f" 2>/dev/null
+    done <"$ADDED"
+  fi
+  PREV=$(state_get previous)
+  [ -n "$PREV" ] || PREV=$(current_version)
+  printf '%s\n' "$PREV" >/etc/muskos/version 2>/dev/null
+  state_set last_result "rolled-back"
+  say "Готово. Перезагрузите систему."
+}
+
+cmd_status() {
+  CV=$(current_version)
+  say "MuskOS $CV (канал $CHANNEL)"
+  say "Сервер: $BASE"
+  say "Последняя проверка: $(state_get last_check)"
+  say "Последний результат: $(state_get last_result)"
+  [ -n "$(state_get installed)" ] && say "Последнее обновление: $(state_get installed) ($(state_get installed_at))"
+  [ -n "$(state_get backup)" ] && say "Резервная копия: $(state_get backup)"
+  return 0
+}
+
+ACTION=${1:-check}
+# Replacing /usr/bin/musk-update while this shell is still reading it can
+# corrupt the script, so the install runs from a private copy in /tmp.
+if [ "$ACTION" = install ] && [ "${MUSK_UPDATE_REEXEC:-0}" != 1 ]; then
+  SELF="/tmp/musk-update.$$"
+  cp -f "$0" "$SELF" 2>/dev/null && chmod 755 "$SELF" 2>/dev/null || SELF=""
+  if [ -n "$SELF" ]; then
+    MUSK_UPDATE_REEXEC=1 export MUSK_UPDATE_REEXEC
+    /bin/sh "$SELF" "$@"
+    RC=$?
+    rm -f "$SELF"
+    exit $RC
+  fi
+fi
+
+case "$ACTION" in
+  check) cmd_check ;;
+  install) cmd_install ;;
+  status) cmd_status ;;
+  notes) cmd_notes ;;
+  rollback) cmd_rollback ;;
+  version) current_version ;;
+  help|--help|-h)
+    sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *)
+    err "Неизвестная команда: $ACTION"
+    err "Используйте: musk-update check|install|status|notes|rollback"
+    exit 1 ;;
+esac

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Календарь
+Name[ru]=Календарь
+Comment=Notes and reminders by day
+Comment[ru]=Заметки и напоминания по дням
+Exec=musk-calendar
+Icon=/usr/share/muskos/icons/calendar.png
+Terminal=false
+Categories=Utility;Office;
+StartupNotify=false

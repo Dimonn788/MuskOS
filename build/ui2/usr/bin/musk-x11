@@ -1,0 +1,59 @@
+#!/bin/sh
+# musk-x11: install the X11 desktop stack from the Alpine repositories.
+#   musk-x11 install [--edition white|standard|stream] [--root DIR]
+#   musk-x11 status
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ED=""; ROOT=""; CMD=$1; shift
+while [ $# -gt 0 ]; do case "$1" in --edition) ED=$2; shift 2;; --root) ROOT=$2; shift 2;; *) echo "unknown option $1"; exit 1;; esac; done
+LIST=/usr/share/muskos/editions
+# When installing into a target root, use the package lists that came with
+# that rootfs (the live initramfs may carry an older edition list).
+if [ -n "$ROOT" ] && [ -d "$ROOT/usr/share/muskos/editions" ]; then
+  LIST=$ROOT/usr/share/muskos/editions
+fi
+[ -z "$ED" ] && ED=$(cat ${ROOT}/etc/muskos/edition 2>/dev/null)
+[ -z "$ED" ] && ED=standard
+case "$ED" in white|standard|stream) ;; *) echo "edition must be white, standard or stream"; exit 1;; esac
+
+case "$CMD" in
+  status)
+    if command -v Xorg >/dev/null 2>&1; then echo "X11: installed"; else echo "X11: not installed (run: musk-x11 install)"; fi
+    echo "edition: $ED"; exit 0 ;;
+  install) ;;
+  *) echo "usage: musk-x11 install [--edition white|standard|stream] [--root DIR] | status"; exit 1 ;;
+esac
+
+APK="apk"; [ -n "$ROOT" ] && APK="apk --root $ROOT"
+[ "$(cat /run/muskos/mode 2>/dev/null)" = live ] && echo "note: live mode keeps packages in RAM - install MuskOS to disk to keep them."
+if ! wget -q -T 8 -O /dev/null "$(head -1 /etc/apk/repositories)/x86_64/APKINDEX.tar.gz" 2>/dev/null; then
+  musk-net up >/dev/null 2>&1
+  wget -q -T 8 -O /dev/null "$(head -1 /etc/apk/repositories)/x86_64/APKINDEX.tar.gz" 2>/dev/null || { echo "No access to the package mirror. Check 'musk-net test'."; exit 2; }
+fi
+echo "==> updating package index"
+$APK update || exit 3
+echo "==> installing the X11 base (Xorg, input)"
+$APK add $(grep -v '^[#?]' $LIST/base-x.pkgs | tr '\n' ' ') || { echo "X11 base installation failed."; exit 4; }
+echo "==> installing drivers, fonts and tools"
+for p in $(grep '^?' $LIST/base-x.pkgs | tr -d '?'); do
+  $APK add "$p" >/dev/null 2>&1 && echo "  + $p" || echo "  - $p (not available, skipped)"
+done
+case "$ED" in
+  white) ;;
+  standard) PK=$(grep -v '^#' $LIST/standard.pkgs) ;;
+  stream) PK=$(grep -v '^#' $LIST/standard.pkgs $LIST/stream.pkgs | tr '\n' ' ') ;;
+esac
+if [ -n "$PK" ]; then
+  echo "==> installing the $ED edition applications"
+  # Show apk's own progress: the biggest packages (firefox) can take several
+  # minutes to download, and a silent screen looks like a hang.
+  for p in $(echo $PK | tr ' ' '\n' | sed 's/^[^:]*://' | sort -u); do
+    echo "  installing $p ..."
+    if $APK add "$p"; then
+      echo "  + $p"
+    else
+      echo "  - $p (not available, skipped)"
+    fi
+  done
+fi
+mkdir -p ${ROOT}/etc/muskos; echo "$ED" > ${ROOT}/etc/muskos/edition
+echo "==> done. Reboot, or run: musk-session"

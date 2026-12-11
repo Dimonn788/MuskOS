@@ -1,0 +1,206 @@
+#!/bin/sh
+# musk-net: tiny network helper for MuskOS
+#   musk-net status      show interfaces, addresses, gateway, DNS
+#   musk-net info        show PCI/USB network devices and their drivers
+#   musk-net up [iface]  (re)run DHCP on one interface, or on all ethernet interfaces
+#   musk-net test        check link -> DNS -> HTTP -> HTTPS(TLS) -> package mirror
+#   musk-net dns         show / reset DNS servers
+#   musk-net time        sync the clock over NTP (TLS needs a correct date)
+#   musk-net boot        used by the boot scripts
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+ifaces() {
+  for d in /sys/class/net/*; do
+    n=${d##*/}
+    case "$n" in lo|sit*|ip6tnl*|tunl*|dummy*|docker*|veth*|br-*|tun*) continue;; esac
+    [ -e "$d/wireless" ] && continue          # Wi-Fi needs wpa_supplicant (not included yet)
+    echo "$n"
+  done
+}
+
+moddir() { echo "/lib/modules/$(uname -r)"; }
+
+# Resolve a kernel modalias to a module name using the shipped modules.alias.
+# This is what udev normally does; the live image has no udev coldplug.
+module_for() {
+  ma=$1
+  af=$(moddir)/modules.alias
+  [ -r "$af" ] || return 0
+  while IFS= read -r line; do
+    case "$line" in
+      alias\ *)
+        rest=${line#alias }
+        pat=${rest%% *}
+        mod=${rest##* }
+        case "$ma" in $pat) echo "$mod"; return 0;; esac
+        ;;
+    esac
+  done < "$af"
+  return 0
+}
+
+# Load drivers for network devices whose modules were not loaded yet.
+load_nics() {
+  [ -n "$(ifaces)" ] && return 0
+  for d in /sys/bus/pci/devices/*; do
+    [ -r "$d/class" ] || continue
+    case "$(cat "$d/class" 2>/dev/null)" in 0x02*) ;; *) continue;; esac
+    ma=$(cat "$d/modalias" 2>/dev/null)
+    [ -n "$ma" ] || continue
+    m=$(module_for "$ma")
+    [ -n "$m" ] || continue
+    # A driver may be bound yet have failed to create a netdev (for example a
+    # firmware/probe race).  Reload it once now that /lib/firmware is ready.
+    if [ -e "$d/driver" ]; then
+      modprobe -r "$m" 2>/dev/null
+      sleep 1
+    fi
+    modprobe "$m" 2>/dev/null
+  done
+  for d in /sys/bus/usb/devices/*; do
+    [ -r "$d/modalias" ] || continue
+    ma=$(cat "$d/modalias" 2>/dev/null)
+    case "$ma" in usb:*) ;; *) continue;; esac
+    m=$(module_for "$ma")
+    [ -n "$m" ] && modprobe "$m" 2>/dev/null
+  done
+}
+
+dhcp_one() {
+  i=$1
+  ip link set "$i" up 2>/dev/null
+  # wait for carrier up to ~4 s
+  for t in 1 2 3 4 5 6 7 8; do
+    [ "$(cat /sys/class/net/$i/carrier 2>/dev/null)" = 1 ] && break
+    sleep 0.5
+  done
+  udhcpc -i "$i" -n -q -t 4 -T 2 >/dev/null 2>&1
+}
+
+wait_ifaces() {
+  for t in $(seq 1 15); do [ -n "$(ifaces)" ] && return; sleep 0.3; done
+}
+
+case "$1" in
+  boot)
+    load_nics
+    wait_ifaces
+    ok=0
+    # Keep trying: on real hardware the link can take a while to come up, and
+    # a USB adapter may only appear a few seconds later.  This runs in the
+    # background, so it never delays the desktop.
+    n=0
+    while [ $n -lt 12 ]; do
+      n=$((n + 1))
+      for i in $(ifaces); do
+        if dhcp_one "$i"; then ok=1; break; fi
+      done
+      [ $ok = 1 ] && break
+      sleep 5
+    done
+    if [ $ok = 1 ]; then
+      (musk-net time >/dev/null 2>&1 &)
+    else
+      # do not keep a stale DNS server from the build machine
+      printf 'nameserver 1.1.1.1\nnameserver 9.9.9.9\n' > /etc/resolv.conf
+    fi
+    # udev may rename the interface once the desktop session starts; check a
+    # little later that we still have an address.
+    ( sleep 25; ip -4 addr show scope global 2>/dev/null | grep -q 'inet ' || musk-net up >/dev/null 2>&1 ) &
+    ;;
+  up)
+    [ -n "$(ifaces)" ] || load_nics
+    wait_ifaces
+    if [ -n "$2" ]; then dhcp_one "$2" && echo "$2: up" || echo "$2: DHCP failed"
+    else
+      found=0
+      for i in $(ifaces); do found=1; dhcp_one "$i" && echo "$i: up" || echo "$i: DHCP failed"; done
+      [ $found = 0 ] && echo "No ethernet interface found. Run 'musk-net info' to see the network hardware."
+    fi
+    ;;
+  dns)
+    if [ -n "$2" ]; then : > /etc/resolv.conf; shift; for s in "$@"; do echo "nameserver $s" >> /etc/resolv.conf; done; fi
+    cat /etc/resolv.conf ;;
+  info)
+    echo "MuskOS network devices"
+    echo "interfaces:"
+    any=0
+    for d in /sys/class/net/*; do
+      n=${d##*/}
+      [ "$n" = lo ] && continue
+      any=1
+      drv=$(basename "$(readlink -f "$d/device/driver" 2>/dev/null)" 2>/dev/null)
+      echo "  $n  state=$(cat "$d/operstate" 2>/dev/null)  driver=${drv:-none}"
+    done
+    [ $any = 0 ] && echo "  (none)"
+    echo "pci network devices:"
+    any=0
+    for d in /sys/bus/pci/devices/*; do
+      cls=$(cat "$d/class" 2>/dev/null)
+      case "$cls" in 0x02*)
+        any=1
+        v=$(cat "$d/vendor" 2>/dev/null); id=$(cat "$d/device" 2>/dev/null)
+        drv=$(basename "$(readlink -f "$d/driver" 2>/dev/null)" 2>/dev/null)
+        echo "  $v:$id  class=$cls  driver=${drv:-none}"
+        echo "    modalias: $(cat "$d/modalias" 2>/dev/null)"
+        ;;
+      esac
+    done
+    [ $any = 0 ] && echo "  (none)"
+    echo "usb devices:"
+    any=0
+    for d in /sys/bus/usb/devices/*; do
+      [ -r "$d/idVendor" ] || continue
+      case "${d##*/}" in *:*) continue;; esac
+      any=1
+      v=$(cat "$d/idVendor" 2>/dev/null); id=$(cat "$d/idProduct" 2>/dev/null)
+      drv=$(basename "$(readlink -f "$d/driver" 2>/dev/null)" 2>/dev/null)
+      echo "  $v:$id  driver=${drv:-none}  $(cat "$d/product" 2>/dev/null)"
+    done
+    [ $any = 0 ] && echo "  (none)"
+    echo "loaded network modules:"
+    awk '{print $1}' /proc/modules 2>/dev/null | \
+      grep -E '^(r8169|8139|e100|e1000|e1000e|igb|igc|ixgbe|virtio_net|libphy|mdio)' | \
+      sort -u | sed 's/^/  /'
+    echo "kernel messages (r8169/firmware):"
+    dmesg 2>/dev/null | grep -iE 'r8169|rtl_nic|8168|firmware' | tail -15 | sed 's/^/  /'
+    ;;
+  time)
+    # busybox ntpd: set the clock once and exit
+    NTPD=""
+    if command -v ntpd >/dev/null 2>&1; then
+      NTPD="ntpd"
+    elif busybox --list 2>/dev/null | grep -qx ntpd; then
+      NTPD="busybox ntpd"
+    fi
+    if [ -z "$NTPD" ]; then
+      echo "no NTP client available (busybox ntpd is missing)"
+      exit 0
+    fi
+    timeout 20 $NTPD -n -q -p pool.ntp.org -p time.cloudflare.com >/dev/null 2>&1 && echo "clock synced: $(date)" || echo "NTP sync failed (clock: $(date))" ;;
+  test)
+    ok() { printf '  [ ok ] %s\n' "$1"; }; bad() { printf '  [FAIL] %s\n' "$1"; }
+    echo "MuskOS network test"
+    ifs=$(ifaces); [ -n "$ifs" ] && ok "interfaces: $(echo $ifs)" || bad "no ethernet interface (run: musk-net info)"
+    if ip -4 addr show scope global 2>/dev/null | grep -q 'inet '; then
+      ok "IPv4 address: $(ip -4 addr show scope global | awk '/inet /{print $2; exit}')"
+    else
+      bad "no IPv4 address (try: musk-net up)"
+    fi
+    ip route 2>/dev/null | grep -q '^default' && ok "default gateway: $(ip route | awk '/^default/{print $3; exit}')" || bad "no default route"
+    nslookup github.com >/dev/null 2>&1 && ok "DNS resolves github.com" || bad "DNS lookup failed (try: musk-net dns 1.1.1.1)"
+    wget -q -T 8 -O /dev/null http://neverssl.com/ 2>/dev/null && ok "HTTP works" || bad "HTTP failed"
+    wget -q -T 10 -O /dev/null https://github.com/ 2>/dev/null && ok "HTTPS/TLS works (CA certificates + clock OK)" || bad "HTTPS failed (clock wrong? try: musk-net time)"
+    repo=$(head -1 /etc/apk/repositories 2>/dev/null)
+    if [ -n "$repo" ]; then wget -q -T 10 -O /dev/null "$repo/x86_64/APKINDEX.tar.gz" 2>/dev/null && ok "package mirror reachable" || bad "package mirror unreachable ($repo)"; fi
+    ;;
+  status|"")
+    for i in $(ifaces); do
+      echo "$i: $(cat /sys/class/net/$i/operstate 2>/dev/null)  $(cat /sys/class/net/$i/address 2>/dev/null)  $(ip -4 addr show $i | awk '/inet /{print $2; exit}')"
+    done
+    echo "gateway: $(ip route | awk '/^default/{print $3; exit}')"
+    echo "dns:     $(awk '/^nameserver/{printf "%s ", $2}' /etc/resolv.conf)"
+    [ -n "$(ls /sys/class/net/*/wireless -d 2>/dev/null)" ] && echo "note: Wi-Fi adapter detected, but Wi-Fi support is not included yet (use Ethernet or USB tethering)."
+    ;;
+  *) echo "usage: musk-net [status|info|up [iface]|test|dns [server...]|time]"; exit 1 ;;
+esac

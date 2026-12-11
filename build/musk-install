@@ -1,0 +1,360 @@
+#!/bin/sh
+# MuskOS installer (text mode, busybox only).
+#   musk-install                      interactive
+#   musk-install --disk /dev/vda --ai cloud|local|none --hostname NAME --edition standard|white|stream|console --yes [--reboot]
+#   musk-install --media /media/cdrom  use an already mounted install media
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+DISK=""; AI=""; HOSTN=""; YES=0; REBOOT=0; MEDIA=""; ED=""; CONF_HOST=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --disk) DISK=$2; shift 2;;
+    --ai) AI=$2; shift 2;;
+    --hostname) HOSTN=$2; shift 2;;
+    --confirm-hostname) CONF_HOST=$2; shift 2;;
+    --media) MEDIA=$2; shift 2;;
+    --edition) ED=$2; shift 2;;
+    --yes) YES=1; shift;;
+    --reboot) REBOOT=1; shift;;
+    -h|--help) sed -n '2,4p' "$0"; exit 0;;
+    *) echo "unknown option: $1"; exit 1;;
+  esac
+done
+
+B=$(printf '\033[1m'); C=$(printf '\033[1;36m'); G=$(printf '\033[1;32m'); R=$(printf '\033[1;31m'); N=$(printf '\033[0m')
+LOG=/var/log/musk-install.log
+: > "$LOG" 2>/dev/null || LOG=/tmp/musk-install.log
+log() { echo "$(date '+%H:%M:%S') $*" >> "$LOG" 2>/dev/null; }
+die() { echo "${R}error:${N} $*"; log "ERROR: $*"; echo "log: $LOG"; cleanup; exit 1; }
+say() { echo "${C}==>${N} $*"; log "$*"; }
+ask() { # ask "prompt" default -> REPLY
+  printf '%s' "$1"; read -r REPLY; [ -z "$REPLY" ] && REPLY=$2; }
+cleanup() { umount /mnt/target 2>/dev/null; umount /mnt/boot 2>/dev/null; [ -n "$MOUNTED_MEDIA" ] && umount "$MEDIA" 2>/dev/null; }
+
+[ "$(id -u)" = 0 ] || die "run as root"
+
+# ---- tools we rely on
+for t in mke2fs blockdev dd tar gzip; do command -v $t >/dev/null 2>&1 || die "missing tool: $t"; done
+
+# ---- helpers for finding the install media
+media_ok()  { [ -n "$1" ] && [ -f "$1/muskos/rootfs.tar.gz" ]; }
+mount_dev() { # mount_dev DEVICE MOUNTPOINT
+  mkdir -p "$2"
+  # timeouts: a dirty external disk must never hang the whole installer
+  timeout 8 mount -t iso9660 -o ro "$1" "$2" 2>/dev/null && return 0
+  timeout 8 mount -t exfat -o ro "$1" "$2" 2>/dev/null && return 0
+  timeout 8 mount -t vfat -o ro "$1" "$2" 2>/dev/null && return 0
+  timeout 8 mount -o ro "$1" "$2" 2>/dev/null && return 0
+  return 1
+}
+dev_of_mount() { # /proc/mounts mountpoint -> device
+  awk -v mp="$1" '$2==mp {print $1; exit}' /proc/mounts 2>/dev/null
+}
+base_dev() { # /dev/sda2 -> /dev/sda, /dev/nvme0n1p2 -> /dev/nvme0n1
+  case "$1" in
+    /dev/nvme*n*p*) echo "${1%p*}";;
+    /dev/mmcblk*p*) echo "${1%p*}";;
+    /dev/[sh]d[a-z][0-9]*) echo "${1%[0-9]}";;
+    /dev/vd[a-z][0-9]*) echo "${1%[0-9]}";;
+    *) echo "$1";;
+  esac
+}
+
+MOUNTED_MEDIA=""; MEDIA_DEV=""
+
+echo "${C}=== MuskOS installer ===${N}"
+echo "Searching for the installation medium…"
+
+# 1) --media given by the user
+if [ -n "$MEDIA" ]; then
+  if media_ok "$MEDIA"; then
+    log "media from --media: $MEDIA"
+  elif [ -b "$MEDIA" ]; then
+    MEDIA_DEV=$(base_dev "$MEDIA")
+    mount_dev "$MEDIA" /media/cdrom || die "cannot mount $MEDIA (is it an ISO/USB install medium?)"
+    media_ok /media/cdrom || die "no muskos/rootfs.tar.gz on $MEDIA"
+    MEDIA=/media/cdrom; MOUNTED_MEDIA=1
+  else
+    die "install media not found at $MEDIA"
+  fi
+fi
+
+# 2) the usual auto-mount point
+if [ -z "$MEDIA" ]; then
+  for mp in /media/cdrom /media/cdrom0 /mnt/cdrom /mnt/iso /media/iso /run/media/cdrom; do
+    if media_ok "$mp"; then MEDIA=$mp; log "media already mounted at $mp"; break; fi
+  done
+fi
+
+# 3) any already-mounted filesystem that contains the install tree (USB sticks etc.)
+if [ -z "$MEDIA" ]; then
+  while read -r dev mp rest; do
+    case "$mp" in /|/proc|/sys|/dev|/run|/tmp|/var) continue;; esac
+    if media_ok "$mp"; then
+      MEDIA=$mp; MEDIA_DEV=$(base_dev "$dev"); log "media found mounted at $mp ($dev)"; break
+    fi
+  done < /proc/mounts
+fi
+
+# 4) devices carrying the MUSKOS label (iso9660 or vfat)
+if [ -z "$MEDIA" ]; then
+  CAND=""
+  if command -v blkid >/dev/null 2>&1; then
+    D=$(blkid -L MUSKOS 2>/dev/null); [ -n "$D" ] && CAND="$CAND $D"
+    for D in $(blkid -t TYPE=iso9660 -o device 2>/dev/null); do CAND="$CAND $D"; done
+    for D in /dev/sr* /dev/scd*; do [ -b "$D" ] && CAND="$CAND $D"; done
+  else
+    CAND="/dev/sr0 /dev/scd0 /dev/cdrom /dev/dvd"
+  fi
+  for D in $CAND; do
+    [ -b "$D" ] || continue
+    if mount_dev "$D" /media/cdrom; then
+      if media_ok /media/cdrom; then
+        MEDIA=/media/cdrom; MEDIA_DEV=$(base_dev "$D"); MOUNTED_MEDIA=1
+        log "media mounted from $D"; break
+      fi
+      umount /media/cdrom 2>/dev/null
+    fi
+  done
+fi
+
+# 5) last resort: scan all block devices except the obvious non-media ones
+if [ -z "$MEDIA" ]; then
+  for D in /dev/sd? /dev/sd?? /dev/vd? /dev/vd?? /dev/nvme?n? /dev/nvme?n?p? /dev/mmcblk? /dev/mmcblk?p?; do
+    [ -b "$D" ] || continue
+    mount_dev "$D" /media/cdrom || continue
+    if media_ok /media/cdrom; then
+      MEDIA=/media/cdrom; MEDIA_DEV=$(base_dev "$D"); MOUNTED_MEDIA=1
+      log "media found by scanning $D"; break
+    fi
+    umount /media/cdrom 2>/dev/null
+  done
+fi
+
+if ! media_ok "$MEDIA"; then
+  echo "${R}Install media not found.${N}"
+  echo "MuskOS needs the ISO/USB it booted from (it contains muskos/rootfs.tar.gz)."
+  echo
+  echo "Block devices visible to the kernel:"
+  if command -v blkid >/dev/null 2>&1; then blkid 2>/dev/null | sed 's/^/  /'; fi
+  echo "Mounted filesystems:"
+  awk '{print "  "$1" -> "$2}' /proc/mounts 2>/dev/null | head -20
+  echo
+  echo "If the medium is mounted somewhere, run: musk-install --media /that/path"
+  log "ERROR: media not found"
+  exit 1
+fi
+VER=$(cat "$MEDIA/muskos/VERSION" 2>/dev/null)
+log "install media: $MEDIA (version $VER), device: ${MEDIA_DEV:-unknown}"
+
+# The device holding the medium (even when it was already mounted) and the
+# device holding the running system must never be offered as install targets.
+if [ -z "$MEDIA_DEV" ]; then
+  mdev=$(dev_of_mount "$MEDIA" 2>/dev/null)
+  [ -n "$mdev" ] && MEDIA_DEV=$(base_dev "$mdev")
+fi
+ROOT_DEV=$(dev_of_mount / 2>/dev/null)
+[ -n "$ROOT_DEV" ] && ROOT_DEV=$(base_dev "$ROOT_DEV")
+
+clear 2>/dev/null
+echo "${C}MuskOS installer${N}  $VER"
+echo
+
+# ---- 1. choose disk
+if [ -z "$DISK" ]; then
+  say "Available disks:"
+  i=0; LIST=""
+  for s in /sys/block/*; do
+    n=${s##*/}
+    case "$n" in loop*|ram*|zram*|sr*|scd*|fd*|nbd*|*boot[0-9]*) continue;; esac
+    [ -b "/dev/$n" ] || continue
+    # never offer the medium we booted from or the disk that hosts /
+    [ -n "$MEDIA_DEV" ] && [ "/dev/$n" = "$MEDIA_DEV" ] && continue
+    [ -n "$ROOT_DEV" ] && [ "/dev/$n" = "$ROOT_DEV" ] && continue
+    sz=$(cat $s/size 2>/dev/null); [ -z "$sz" ] && continue
+    mb=$((sz / 2048)); [ $mb -lt 1024 ] && continue
+    model=$(cat $s/device/model 2>/dev/null | tr -s ' ')
+    rot=$(cat $s/queue/rotational 2>/dev/null)
+    kind=""; [ "$rot" = 0 ] && kind="ssd"
+    i=$((i+1)); LIST="$LIST $n"
+    printf '  %s) /dev/%-10s %7d MiB  %-22s %s\n' "$i" "$n" "$mb" "$model" "$kind"
+  done
+  [ $i -eq 0 ] && die "no installable disks found (does the kernel see your disk controller?)"
+  echo
+  ask "Install to which disk? [1] " 1
+  case "$REPLY" in *[!0-9]*|"") die "invalid choice";; esac
+  [ "$REPLY" -ge 1 ] && [ "$REPLY" -le $i ] || die "invalid choice"
+  set -- $LIST; eval DISK=/dev/\${$REPLY}
+fi
+[ -b "$DISK" ] || die "$DISK is not a block device"
+b=${DISK##*/}
+[ -d "/sys/block/$b" ] || die "$DISK is not a whole disk (use /dev/sdX, not a partition)"
+[ -n "$MEDIA_DEV" ] && [ "$DISK" = "$MEDIA_DEV" ] && die "$DISK is the installation medium"
+[ -n "$ROOT_DEV" ] && [ "$DISK" = "$ROOT_DEV" ] && die "$DISK holds the running system"
+if [ -r /proc/swaps ] && grep -q "^$DISK " /proc/swaps; then die "$DISK is used as swap"; fi
+if [ -n "$(ls /sys/block/$b/holders 2>/dev/null)" ]; then die "$DISK has dependent devices (dm/md)"; fi
+SECT=$(blockdev --getsz "$DISK") || die "cannot read size of $DISK"
+[ "$SECT" -ge 2097152 ] || die "disk too small (need at least 1 GiB)"
+grep -q "^$DISK" /proc/mounts && die "$DISK is mounted"
+say "Target: $DISK ($((SECT / 2048)) MiB)"
+
+# ---- 2. options
+if [ -z "$HOSTN" ]; then ask "Computer name [muskos]: " muskos; HOSTN=$REPLY; fi
+case "$HOSTN" in *[!A-Za-z0-9-]*|"") die "computer name may contain only letters, digits and '-'";; esac
+if [ $YES -eq 1 ] && [ "$CONF_HOST" != "$HOSTN" ]; then
+  die "confirmation does not match the computer name ($HOSTN)"
+fi
+if [ -z "$AI" ]; then
+  echo
+  say "AI assistant:"
+  echo "  1) Cloud assistant  - smartest; needs internet"
+  echo "  2) Local assistant  - runs on this PC, smaller model; wants ~4 GB RAM"
+  echo "  3) No assistant     - lightest"
+  echo "  (the assistant itself ships in a later MuskOS release; your choice is saved and used then)"
+  ask "Choose [1]: " 1
+  case "$REPLY" in 1) AI=cloud;; 2) AI=local;; 3) AI=none;; *) die "invalid choice";; esac
+fi
+case "$AI" in cloud|local|none) ;; *) die "--ai must be cloud, local or none";; esac
+if [ -z "$ED" ]; then
+  echo
+  say "Edition (the MuskOS desktop is installed from the medium for all desktop editions; Standard/Stream add applications from the internet):"
+  echo "  1) Standard - MuskOS desktop + everyday applications (internet)"
+  echo "  2) White    - MuskOS desktop, no extra applications"
+  echo "  3) Stream   - Standard + OBS, ffmpeg, Audacity, Kdenlive, low-latency kernel"
+  echo "  4) Console  - no desktop (the built-in framebuffer one is used)"
+  echo "  5) Live     - same desktop, no extra applications (no internet)"
+  ask "Choose [1]: " 1
+  case "$REPLY" in 1) ED=standard;; 2) ED=white;; 3) ED=stream;; 4) ED=console;; 5) ED=live;; *) die "invalid choice";; esac
+fi
+case "$ED" in standard|white|stream|console|live) ;; *) die "--edition must be standard, white, stream, console or live";; esac
+
+# ---- 3. confirm
+echo
+echo "${B}About to install MuskOS:${N}"
+echo "  disk:       $DISK  ($((SECT / 2048)) MiB)  - ${R}ALL DATA ON IT WILL BE ERASED${N}"
+echo "  computer:   $HOSTN"
+echo "  assistant:  $AI"
+echo "  edition:    $ED"
+if [ $YES -ne 1 ]; then
+  echo
+  echo "${R}Will erase all data on $DISK.${N}"
+  printf 'Type the computer name (%s) to confirm: ' "$HOSTN"
+  read -r REPLY
+  [ "$REPLY" = "$HOSTN" ] || { echo "Cancelled."; cleanup; exit 1; }
+fi
+
+# ---- 4. partition table (MBR: p1 = 256 MiB boot FAT32 [BIOS+UEFI], p2 = ext4 root)
+le32() { printf "$(printf '\\%03o\\%03o\\%03o\\%03o' $(($1&255)) $((($1>>8)&255)) $((($1>>16)&255)) $((($1>>24)&255)))"; }
+P1S=2048; P1N=524288; P2S=$((P1S+P1N)); P2N=$((SECT-P2S))
+say "Writing partition table..."
+dd if=/dev/zero of="$DISK" bs=512 count=2048 conv=notrunc 2>/dev/null
+dd if=/dev/zero of="$DISK" bs=512 seek=$((SECT-2048)) count=2048 conv=notrunc 2>/dev/null   # old backup GPT
+{
+  dd if="$MEDIA/muskos/mbr.bin" bs=440 count=1 2>/dev/null
+  dd if=/dev/urandom bs=4 count=1 2>/dev/null
+  printf '\000\000'
+  printf '\200\376\377\377\357\376\377\377'; le32 $P1S; le32 $P1N      # active, type EF (boot)
+  printf '\000\376\377\377\203\376\377\377'; le32 $P2S; le32 $P2N      # type 83 (Linux)
+  dd if=/dev/zero bs=32 count=1 2>/dev/null
+  printf '\125\252'
+} > /tmp/mbr.img
+[ "$(wc -c < /tmp/mbr.img)" = 512 ] || die "internal error: MBR is not 512 bytes"
+dd if=/tmp/mbr.img of="$DISK" bs=512 count=1 conv=notrunc 2>/dev/null
+sync; blockdev --rereadpt "$DISK" 2>/dev/null
+case "$DISK" in *[0-9]) PP="${DISK}p";; *) PP="$DISK";; esac
+P1=${PP}1; P2=${PP}2
+for t in $(seq 1 100); do [ -b "$P1" ] && [ -b "$P2" ] && break; sleep 0.2; done
+[ -b "$P1" ] && [ -b "$P2" ] || die "kernel did not create partitions $P1 / $P2"
+log "partitions: $P1 (boot) $P2 (root)"
+
+# ---- 5. boot partition (pre-built: syslinux for BIOS, GRUB for UEFI, kernel, initramfs)
+say "Installing boot files..."
+gzip -dc "$MEDIA/muskos/boot.img.gz" | dd of="$P1" bs=1M 2>/dev/null || die "failed to write boot partition"
+PRE=voluntary; [ "$ED" = stream ] && PRE=full
+mkdir -p /mnt/boot
+if mount -t vfat "$P1" /mnt/boot 2>/dev/null; then
+  sed -i "s/@PREEMPT@/preempt=$PRE/g" /mnt/boot/syslinux/syslinux.cfg /mnt/boot/boot/grub/grub.cfg 2>/dev/null
+  sync; umount /mnt/boot || die "cannot flush the boot partition"
+else die "cannot mount the boot partition"; fi
+
+# ---- 6. root filesystem
+say "Creating root filesystem (ext4)..."
+mke2fs -q -F -t ext4 -L MUSKROOT -m 1 -E lazy_itable_init=1,lazy_journal_init=1 "$P2" || die "mke2fs failed"
+mkdir -p /mnt/target
+mount -t ext4 -o noatime "$P2" /mnt/target || die "cannot mount $P2"
+say "Copying system files..."
+gzip -dc "$MEDIA/muskos/rootfs.tar.gz" | tar -x -C /mnt/target || die "failed to extract system"
+
+# Desktop editions all start from the live 0.5.0 desktop that is already on
+# the medium, so the installed system looks the same and works without
+# internet.  Standard/Stream then optionally add their extra applications.
+case "$ED" in
+live|standard|white|stream)
+  if [ -e /run/muskos/desktop ]; then
+    say "Copying the live desktop from RAM..."
+    for d in bin etc lib opt root sbin usr var home; do
+      [ -e "/$d" ] || continue
+      cp -a "/$d" /mnt/target/ 2>/dev/null
+    done
+  else
+    # Install mode (boot menu "Install MuskOS to disk"): the running root is
+    # the small initramfs, so take the desktop from the medium instead.
+    say "Unpacking the live desktop image from the medium..."
+    [ -f "$MEDIA/muskos/livedesk.delta.tar.gz" ] || die "live desktop image is missing on the medium"
+    gzip -dc "$MEDIA/muskos/rootfs.tar.gz" | tar -x -C /mnt/target || die "failed to unpack the base system"
+    if [ -f "$MEDIA/muskos/livedesk.remove" ]; then
+      while IFS= read -r rp; do
+        [ -n "$rp" ] || continue
+        rm -rf "/mnt/target/${rp#./}"
+      done < "$MEDIA/muskos/livedesk.remove"
+    fi
+    gzip -dc "$MEDIA/muskos/livedesk.delta.tar.gz" | tar -x -C /mnt/target || die "failed to unpack the live desktop"
+  fi
+  rm -rf /mnt/target/var/log/* /mnt/target/var/cache/* /mnt/target/var/tmp/* 2>/dev/null
+  rm -f /mnt/target/etc/muskos/install.conf 2>/dev/null
+  ;;
+esac
+
+# ---- 7. configure
+say "Configuring..."
+echo "$HOSTN" > /mnt/target/etc/hostname
+mkdir -p /mnt/target/etc/muskos
+echo "$ED" > /mnt/target/etc/muskos/edition
+cat > /mnt/target/etc/muskos/ai.conf <<CONF
+# Chosen during installation. Values: cloud | local | none
+AI_MODE=$AI
+CONF
+cat > /mnt/target/etc/muskos/install.conf <<CONF
+VERSION="$VER"
+INSTALLED_ON="$(date)"
+DISK=$DISK
+CONF
+cat > /mnt/target/etc/fstab <<FSTAB
+LABEL=MUSKROOT  /      ext4  rw,noatime  0 1
+LABEL=MUSKBOOT  /boot  vfat  noauto,rw   0 0
+FSTAB
+sed -i "s/^127.0.0.1.*/127.0.0.1\tlocalhost $HOSTN/" /mnt/target/etc/hosts 2>/dev/null
+X11_OK=1
+case "$ED" in
+standard|stream)
+  say "Adding the $ED applications from Alpine (internet needed)..."
+  mkdir -p /mnt/target/proc /mnt/target/sys /mnt/target/dev
+  mount --bind /dev /mnt/target/dev; mount -t proc proc /mnt/target/proc; mount -t sysfs sys /mnt/target/sys
+  cp /etc/resolv.conf /mnt/target/etc/resolv.conf 2>/dev/null
+  if ! musk-x11 install --root /mnt/target --edition "$ED"; then X11_OK=0; fi
+  umount /mnt/target/sys /mnt/target/proc /mnt/target/dev 2>/dev/null
+  ;;
+esac
+cp "$LOG" /mnt/target/var/log/musk-install.log 2>/dev/null
+sync
+umount /mnt/target || die "cannot unmount the new root filesystem"
+cleanup
+echo
+echo "${G}MuskOS is installed.${N}  Remove the installation media and reboot."
+if grep -qi virtualbox /sys/class/dmi/id/product_name 2>/dev/null; then
+  echo "VirtualBox: Devices -> Optical Drives -> Remove disk from virtual drive, then reboot."
+fi
+[ "$X11_OK" = 0 ] && echo "${R}note:${N} the $ED applications could not be downloaded (no internet?). The desktop is installed; run 'musk-x11 install' later."
+if [ $REBOOT -eq 1 ]; then reboot; fi
+if [ $YES -ne 1 ]; then printf 'Press Enter to reboot now (or Ctrl+C to stay in the live system)... '; read -r REPLY; reboot; fi
+exit 0

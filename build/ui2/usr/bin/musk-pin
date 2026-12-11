@@ -1,0 +1,154 @@
+#!/bin/sh
+# musk-pin - pin applications to the MuskOS panel or to the desktop.
+#
+#   musk-pin panel add    /path/to/app.desktop
+#   musk-pin panel remove /path/to/app.desktop
+#   musk-pin panel list
+#   musk-pin desktop add  /path/to/app.desktop | /path/to/file | /path/to/folder
+#   musk-pin desktop remove NAME
+#   musk-pin desktop list
+#
+# The panel list lives in /etc/muskos/panel.conf and is rendered by
+# musk-apply-theme.  Desktop items are symlinks in ~/Desktop, so the desktop
+# really is a folder, exactly like in a file manager.
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+PANEL=/etc/muskos/panel.conf
+DESK="${HOME:-/root}/Desktop"
+
+ensure_panel()
+{
+  [ -f "$PANEL" ] && return 0
+  mkdir -p "$(dirname "$PANEL")" 2>/dev/null
+  cat > "$PANEL" <<'EOF'
+# Launchers shown on the MuskOS panel, one .desktop path per line.
+/usr/share/applications/musk-menu.desktop
+/usr/share/applications/musk-term.desktop
+/usr/share/applications/musk-files.desktop
+/usr/share/applications/musk-settings.desktop
+EOF
+}
+
+refresh()
+{
+  if command -v musk-apply-theme >/dev/null 2>&1; then
+    musk-apply-theme >/dev/null 2>&1
+  fi
+}
+
+rescan_desktop()
+{
+  command -v pkill >/dev/null 2>&1 && pkill -USR2 -x musk-desktop 2>/dev/null
+  return 0
+}
+
+panel_list()
+{
+  ensure_panel
+  grep -v '^[[:space:]]*#' "$PANEL" 2>/dev/null | grep -v '^[[:space:]]*$'
+}
+
+panel_add()
+{
+  f=$1
+  [ -n "$f" ] || { echo "usage: musk-pin panel add FILE.desktop"; exit 2; }
+  [ -r "$f" ] || { echo "musk-pin: no such file: $f"; exit 1; }
+  case "$f" in
+    /*) ;;
+    *) f=$(cd "$(dirname "$f")" 2>/dev/null && pwd)/$(basename "$f") ;;
+  esac
+  ensure_panel
+  if panel_list | grep -qxF "$f"; then
+    echo "already pinned to the panel: $f"
+    exit 0
+  fi
+  printf '%s\n' "$f" >> "$PANEL"
+  refresh
+  echo "pinned to the panel: $f"
+}
+
+panel_remove()
+{
+  f=$1
+  [ -n "$f" ] || { echo "usage: musk-pin panel remove FILE.desktop"; exit 2; }
+  ensure_panel
+  tmp="$PANEL.tmp.$$"
+  panel_list | grep -vxF "$f" > "$tmp" || true
+  {
+    echo "# Launchers shown on the MuskOS panel, one .desktop path per line."
+    cat "$tmp"
+  } > "$PANEL"
+  rm -f "$tmp"
+  refresh
+  echo "removed from the panel: $f"
+}
+
+desktop_unique()
+{
+  base=$1
+  dest="$DESK/$base"
+  n=2
+  while [ -e "$dest" ] || [ -L "$dest" ]; do
+    dest="$DESK/${base%.*}-$n.${base##*.}"
+    [ "$base" = "${base%.*}" ] && dest="$DESK/$base-$n"
+    n=$((n + 1))
+  done
+  printf '%s\n' "$dest"
+}
+
+desktop_add()
+{
+  src=$1
+  [ -n "$src" ] || { echo "usage: musk-pin desktop add FILE"; exit 2; }
+  [ -e "$src" ] || { echo "musk-pin: no such file: $src"; exit 1; }
+  mkdir -p "$DESK" || { echo "musk-pin: cannot create $DESK"; exit 1; }
+  case "$src" in
+    /*) ;;
+    *) src=$(cd "$(dirname "$src")" 2>/dev/null && pwd)/$(basename "$src") ;;
+  esac
+  dest=$(desktop_unique "$(basename "$src")")
+  ln -s "$src" "$dest" || { echo "musk-pin: cannot create $dest"; exit 1; }
+  rescan_desktop
+  echo "pinned to the desktop: $dest"
+}
+
+desktop_remove()
+{
+  name=$1
+  [ -n "$name" ] || { echo "usage: musk-pin desktop remove NAME"; exit 2; }
+  found=0
+  for p in "$DESK/$name" "$DESK/$name.desktop"; do
+    if [ -e "$p" ] || [ -L "$p" ]; then
+      rm -f "$p" && found=1
+    fi
+  done
+  rescan_desktop
+  [ "$found" = 1 ] && echo "removed from the desktop: $name" || {
+    echo "musk-pin: not found on the desktop: $name"; exit 1; }
+}
+
+desktop_list()
+{
+  mkdir -p "$DESK" 2>/dev/null
+  ls -1A "$DESK" 2>/dev/null
+}
+
+CMD=$1; shift
+case "$CMD" in
+  panel)
+    SUB=$1; shift
+    case "$SUB" in
+      add) panel_add "$1" ;;
+      remove|rm) panel_remove "$1" ;;
+      list|ls) panel_list ;;
+      *) echo "usage: musk-pin panel add|remove|list [FILE]"; exit 2 ;;
+    esac ;;
+  desktop|desk)
+    SUB=$1; shift
+    case "$SUB" in
+      add) desktop_add "$1" ;;
+      remove|rm) desktop_remove "$1" ;;
+      list|ls) desktop_list ;;
+      *) echo "usage: musk-pin desktop add|remove|list [FILE|NAME]"; exit 2 ;;
+    esac ;;
+  *) echo "usage: musk-pin panel|desktop add|remove|list ..."; exit 2 ;;
+esac

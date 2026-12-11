@@ -1,0 +1,11 @@
+#!/bin/sh
+tot=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo)
+fre=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)
+echo "  OS:      MuskOS 0.4.0 (Harrier)"
+echo "  Kernel:  $(uname -r)"
+echo "  Arch:    $(uname -m)"
+echo "  CPU:     $(awk -F: '/model name/{print $2; exit}' /proc/cpuinfo)"
+echo "  Memory:  $((tot-fre)) MiB used / ${tot} MiB"
+echo "  Uptime:  $(uptime | sed 's/.*up *//; s/,.*//')"
+echo "  Net:     $(ip -4 addr show eth0 2>/dev/null | awk '/inet /{print $2; exit}')"
+echo "  Pkgs:    $(apk info 2>/dev/null | wc -l) (apk)"

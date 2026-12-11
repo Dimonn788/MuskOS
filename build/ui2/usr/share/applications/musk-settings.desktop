@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Настройки
+Name[ru]=Настройки
+Comment=Appearance, panel, display, keyboard
+Comment[ru]=Оформление, панель, экран, клавиатура
+Exec=musk-settings
+Icon=/usr/share/muskos/icons/settings.png
+Terminal=false
+Categories=Settings;DesktopSettings;
+StartupNotify=false

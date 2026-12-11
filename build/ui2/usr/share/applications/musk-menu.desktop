@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Пуск
+Name[ru]=Пуск
+Comment=Open the application menu
+Comment[ru]=Открыть меню приложений
+Exec=musk-menu
+Icon=/usr/share/muskos/icons/logo-gold.png
+Terminal=false
+Categories=System;
+NoDisplay=true
+StartupNotify=false

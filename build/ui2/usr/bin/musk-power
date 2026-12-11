@@ -1,0 +1,29 @@
+#!/bin/sh
+# musk-power - tiny power menu: musk-power [reboot|poweroff]
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+HOME=${HOME:-/root}
+
+case "$1" in
+  reboot)
+    echo "[musk-power] rebooting"
+    sync
+    exec reboot ;;
+  poweroff)
+    echo "[musk-power] shutting down"
+    sync
+    exec poweroff ;;
+esac
+
+if command -v rofi >/dev/null 2>&1 && [ -n "$DISPLAY" ]; then
+  CHOICE=$(printf 'Cancel\nReboot\nShut down' | rofi -dmenu -p "Power" \
+    -config "$HOME/.config/rofi/config.rasi" -normal-window 2>/dev/null)
+  case "$CHOICE" in
+    Reboot) sync; exec reboot ;;
+    "Shut down") sync; exec poweroff ;;
+  esac
+  exit 0
+fi
+
+echo "usage: musk-power reboot|poweroff"
+exit 1
