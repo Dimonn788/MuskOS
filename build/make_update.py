@@ -40,7 +40,7 @@ command -v apk >/dev/null 2>&1 || exit 0
 mkdir -p /var/log /var/lib/muskos 2>/dev/null
 echo "Установка браузера, звука и 3D-драйверов (может занять несколько минут)…"
 apk update || echo "нет доступа к репозиторию Alpine — проверьте интернет"
-for p in pipewire pipewire-pulse wireplumber dbus \
+for p in pipewire pipewire-pulse wireplumber dbus tzdata \
          mesa mesa-dri-gallium mesa-egl mesa-gbm mesa-gl mesa-gles \
          mesa-va-gallium libva libva-utils mesa-utils chromium \
          xf86-video-amdgpu linux-firmware-amdgpu; do

@@ -5,8 +5,8 @@
   "channel": "stable",
   "released": "2026-12-11",
   "min_version": "0.5.0",
-  "size": 79492189,
-  "sha256": "89D71FFD0A52F20C89F67F5C61D7E6C10DF8375390C111E3023FCB760A140960",
+  "size": 79492194,
+  "sha256": "C48F505BD9995B6253D799EEEE58A81E07491228C667237F85F14CA9DAD5B4A0",
   "url": "/updates/muskos-0.5.6-update.tar.gz",
   "notes": [
     "Новый клиент VPN: подписки, серверы VLESS/Reality и Trojan, тест пинга, режим TUN.",
